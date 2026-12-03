@@ -95,7 +95,7 @@
           "nickname": "",
           "online": true,
           "paper_sizes": {},
-          "poll_ms": 1000,
+          "poll_ms": "<ELAPSED_MS>",
           "toners": {
             "black": {
               "capacity_pages": 1950,

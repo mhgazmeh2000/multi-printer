@@ -382,11 +382,20 @@ def normalize_value(v):
     return v
 
 
+ELAPSED_TAG = "<ELAPSED_MS>"
+VOLATILE_KEYS = ("poll_ms",)  # wall-clock response time (time.time delta); not device state
+
+
 def normalize_tree(obj):
-    """Recursive normalization + removal of indeterminate keys."""
+    """Recursive normalization + removal of indeterminate keys.
+
+    ``poll_ms`` is a measured duration. Its value depends on how many clock reads happen
+    between start and end (pytest's logging plugin adds one), so it is masked to a tag
+    exactly like timestamps. Presence of the key is still asserted.
+    """
     if isinstance(obj, dict):
-        return {k: normalize_tree(v) for k, v in sorted(obj.items())
-                if k not in ("id", "rowid")}
+        return {k: (ELAPSED_TAG if k in VOLATILE_KEYS and v is not None else normalize_tree(v))
+                for k, v in sorted(obj.items()) if k not in ("id", "rowid")}
     if isinstance(obj, list):
         return [normalize_tree(x) for x in obj]
     return normalize_value(obj)

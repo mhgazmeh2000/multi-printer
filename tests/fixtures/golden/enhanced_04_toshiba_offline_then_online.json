@@ -20,7 +20,7 @@
           "name": "Toshiba e-STUDIO3515AC",
           "nickname": "توشیبا",
           "online": false,
-          "poll_ms": 1000
+          "poll_ms": "<ELAPSED_MS>"
         },
         "snmp_call_sequence": [
           "get:1.3.6.1.2.1.1.3.0@v1",
@@ -149,7 +149,7 @@
               "total": 95300
             }
           },
-          "poll_ms": 2000,
+          "poll_ms": "<ELAPSED_MS>",
           "toners": {
             "black": {
               "capacity_pages": 25000,

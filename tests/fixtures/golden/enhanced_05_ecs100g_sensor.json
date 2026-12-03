@@ -30,7 +30,7 @@
           "nickname": "",
           "online": false,
           "paper_sizes": {},
-          "poll_ms": 6500,
+          "poll_ms": "<ELAPSED_MS>",
           "toners": {},
           "trays": []
         },
