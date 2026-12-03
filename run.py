@@ -118,6 +118,17 @@ def clear_terminal_loop():
         except Exception as e:
             log.exception("Terminal clear loop error: %s", e)
 
+# ─── one-off yield snapshot warm-up (parallel with the first poll) ───
+def _warm_yield_snapshot_once(all_ips):
+    """Trigger the shared yield snapshot build right after startup."""
+    try:
+        from web.routes.printers import _yield_states
+        _, pending = _yield_states(all_ips)
+        log.info("✅ Initial yield snapshot warm-up triggered (pending=%s)", pending)
+    except Exception:
+        log.exception("Initial yield snapshot warm-up failed")
+
+
 def main():
     # DB setup
     """Start the web server and the background loops of the application."""
@@ -164,6 +175,14 @@ def main():
     threading.Thread(
         target=lambda: startup_scan_all(printers_copy, force=True),
         daemon=True, name="startup-scan",
+    ).start()
+
+    # Flask is up and the database was initialised: warm the dashboard yield snapshot
+    # immediately, in its own thread, in parallel with the first full poll.
+    threading.Thread(
+        target=_warm_yield_snapshot_once,
+        args=([str(p.get("ip") or "") for p in printers_copy if p.get("ip")],),
+        daemon=True, name="yield-snapshot-warmup",
     ).start()
 
     # Polling (infinite loops with stop_event support)

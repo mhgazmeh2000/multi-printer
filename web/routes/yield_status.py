@@ -12,18 +12,33 @@
 
 from flask import Blueprint, jsonify, request
 
-from core.yield_engine import get_yield_status, write_yield_status_report
+from core import store
+from core.request_timing import timing_stage, trace_slow_request
+from core.yield_engine import write_yield_status_report
 from web.auth import admin_required
+from web.routes.printers import _snapshot_rows
 
 bp = Blueprint("yield_status", __name__)
 
 
 @bp.route("/api/yield/status")
 @admin_required
+@trace_slow_request("api_yield_status")
 def api_yield_status():
-    """Yield Engine status report per-cartridge/per-color."""
+    """Yield Engine status report per-cartridge/per-color, from the shared snapshot.
+
+    The report must never run ``get_yield_status()`` on the request thread: it reads the
+    same TTL snapshot the dashboard uses (a stale snapshot is served while one background
+    thread rebuilds it) and filters it by ``ip`` when asked for one device.
+    """
     ip = (request.args.get("ip") or "").strip() or None
-    rows = get_yield_status(ip=ip)
+    with timing_stage("snapshot_and_permissions"):
+        with store.printers_lock:
+            all_ips = [p.get("ip") for p in store.PRINTERS if p.get("ip")]
+        with store.data_lock:
+            all_ips.extend(k for k in store.printer_data if k not in all_ips)
+    with timing_stage("yield_status"):
+        rows = _snapshot_rows(all_ips, ip=ip)
     by_learning_state = {
         "prior": sum(1 for r in rows if r.get("learning_state") == "prior"),
         "learning": sum(1 for r in rows if r.get("learning_state") == "learning"),

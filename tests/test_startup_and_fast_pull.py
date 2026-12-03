@@ -136,6 +136,11 @@ class StartupAndFastPullTests(unittest.TestCase):
             is_verified=True,
         )
 
+        # The yield snapshot cache is module-global: start this test from a cold cache.
+        from web.routes import printers as printers_route
+        printers_route._yield_snapshot.update({"states": None, "at": 0.0})
+        printers_route._yield_snapshot_refreshing = False
+
         with patch("core.store.load_printer_counters", wraps=database.load_printer_counters) as spy_single:
             with app.test_client() as client:
                 with client.session_transaction() as sess:
@@ -144,12 +149,31 @@ class StartupAndFastPullTests(unittest.TestCase):
                 res = client.get("/api/printers")
                 self.assertEqual(res.status_code, 200)
                 payload = res.get_json()
+                # The yield history is never built on the request thread: the first
+                # response reports yield_pending and hydrates persisted state only.
+                self.assertTrue(payload["meta"]["yield_pending"])
+                printers_route._refresh_yield_snapshot([ip_cached, ip_new])
+                res_built = client.get("/api/printers")
+                self.assertEqual(res_built.status_code, 200)
+                built = res_built.get_json()
             # Cold cache must warm via batch query, zero per-printer load_printer_counters calls
             self.assertEqual(spy_single.call_count, 0)
+            # Do not leak this snapshot into the following tests of the module.
+            printers_route._yield_snapshot.update({"states": None, "at": 0.0})
 
         by_ip = {p["ip"]: p for p in payload["printers"]}
         cached_card = by_ip[ip_cached]
         new_card = by_ip[ip_new]
+
+        # While the snapshot is pending only persisted counters are hydrated.
+        self.assertNotIn("cyan", cached_card["toners"])
+        self.assertNotIn("device", cached_card)
+
+        # Once the background snapshot is published the same cards carry yield data.
+        built_card = {p["ip"]: p for p in built["printers"]}[ip_cached]
+        self.assertFalse(built["meta"]["yield_pending"])
+        self.assertEqual(built_card["toners"]["cyan"]["level"], 81)
+        self.assertEqual(built_card["device"]["model"], "TOSHIBA e-STUDIO2515AC")
 
         # Critical invariant: online MUST remain None until a real SNMP poll completes
         self.assertIsNone(cached_card["online"])
@@ -157,8 +181,6 @@ class StartupAndFastPullTests(unittest.TestCase):
         self.assertEqual(cached_card["counters"]["total"], 40500)
         self.assertEqual(cached_card["counters"]["full_color"], 10500)
         self.assertEqual(cached_card["toners"]["black"]["level"], 64)
-        self.assertEqual(cached_card["toners"]["cyan"]["level"], 81)
-        self.assertEqual(cached_card["device"]["model"], "TOSHIBA e-STUDIO2515AC")
         self.assertEqual(cached_card["cartridge_ids"]["black"], "SN-BLK-9001")
         self.assertEqual(cached_card["cartridge_signal_quality"]["black"], "genuine")
 
@@ -297,7 +319,10 @@ class StartupAndFastPullTests(unittest.TestCase):
                 replacement_reason="empty",
             )
             after_reset = yield_engine.get_yield_status(ip=ip)
-            self.assertEqual(spy_est.call_count, 2)
+            # register_manual_refill re-applies the v2 estimator inside its own
+            # transaction, so an active v2 estimator adds exactly one call.
+            expected_calls = 2 + (1 if yield_engine._is_v2_estimator_enabled() else 0)
+            self.assertEqual(spy_est.call_count, expected_calls)
             self.assertEqual(after_reset[0]["current_level"], 100)
             self.assertEqual(after_reset[0]["last_reset_reason"], "empty")
 

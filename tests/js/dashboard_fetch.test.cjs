@@ -24,8 +24,9 @@ function fixture() {
   w.setTimeout = (fn, ms) => { const id = ++sequence; tasks.set(id, {fn, at: time + ms}); return id; };
   w.clearTimeout = id => tasks.delete(id);
   Object.assign(w, {API: '', _cycleSync: null, _fetchInFlight: false,
-    _connBanner: null, _printerFetchFailed: false, _statusFetchFailed: false,
-    _retryTimer: null, _retryDelay: 3000, RETRY_DELAY_BASE: 3000, RETRY_DELAY_MAX: 60000,
+    _connBanner: null, _staleBadge: null, _printerFetchFailed: false, _statusFetchFailed: false,
+    _retryTimer: null, RETRY_DELAYS: [5000, 10000, 20000, 60000], _retryAttempt: 0,
+    FETCH_TIMEOUT_MS: 15000,
     _errToastShown: false, _lastFetchOkAt: 0, _dataRevision: 0,
     _startupWarmupTimer: null, allData: [{ip: 'old-snapshot'}], serverInfo: {}, isFirst: true,
     updateMeta() {}, rebuildTabs() {}, renderOverviewCards(data) { views.push(data); },
@@ -47,6 +48,7 @@ function fixture() {
   };
   w.eval(watcher);
   for (const name of ['_getConnBanner', '_showConnBanner', '_hideConnBanner', '_syncConnBanner',
+    '_getStaleBadge', '_showStaleBadge', '_hideStaleBadge',
     'scheduleFetchRetry', '_pollBtn', '_setPollBtnBusy', '_ensurePollCycleSync', 'fetchData']) {
     w.eval(functionSource(name));
   }
@@ -71,20 +73,24 @@ test('cold start status/cbar/CSRF work while first printer request hangs, then t
   try {
     f.w._ensurePollCycleSync().wake();
     const initial = f.w.fetchData();
-    await f.tick(29000);
-    assert.ok(f.requests.filter(p => p.endsWith('/api/status')).length >= 9);
+    // The printer request is bounded by FETCH_TIMEOUT_MS (15s), independent of the 60s cycle.
+    await f.tick(15000);
+    assert.equal(await initial, false);
+    assert.ok(f.requests.filter(p => p.endsWith('/api/status')).length >= 4);
     assert.equal(f.w.document.getElementById('cbar').dataset.state, 'polling');
     assert.equal(f.w.token, 'fresh-token');
     assert.equal(f.views.length, 0);
     assert.equal(f.requests.filter(p => p.endsWith('/api/printers')).length, 1);
-    await f.tick(2000);
-    assert.equal(await initial, false);
     assert.equal(f.w.allData[0].ip, 'old-snapshot');
     assert.equal(f.w._dataRevision, 0);
     assert.equal(f.w.dot, 'err');
     const banner = f.w.document.getElementById('conn-retry-banner');
     assert.equal(banner.style.display, 'block');
     assert.match(banner.textContent, /اطلاعات چاپگرها تازه نشده/);
+    // Last successful snapshot stays rendered and is marked as stale.
+    const stale = f.w.document.getElementById('stale-data-badge');
+    assert.equal(stale.style.display, 'block');
+    assert.match(stale.textContent, /داده قدیمی/);
     assert.equal(f.w.document.getElementById('cbar').dataset.state, 'polling');
   } finally { f.close(); }
 });
@@ -92,14 +98,15 @@ test('cold start status/cbar/CSRF work while first printer request hangs, then t
 test('retry recovery renders once, clears printer warning even for silent success, and preserves status state', async () => {
   const f = fixture();
   try {
-    f.w._ensurePollCycleSync().wake(); f.w.fetchData(); await f.tick(30000);
+    f.w._ensurePollCycleSync().wake(); f.w.fetchData(); await f.tick(15000);
     f.recoverPrinters();
-    // A watcher refresh must respect the scheduled printer backoff.
+    // A watcher refresh must respect the scheduled printer backoff (first retry = 5s).
     assert.equal(await f.w.fetchData({silent: true}), false);
-    await f.tick(3000);
+    await f.tick(5000);
     assert.equal(f.w.allData[0].ip, 'fresh-snapshot');
     assert.equal(f.views.length, 1);
     assert.equal(f.w.document.getElementById('conn-retry-banner').style.display, 'none');
+    assert.equal(f.w.document.getElementById('stale-data-badge').style.display, 'none');
     assert.equal(f.w.document.getElementById('cbar').dataset.state, 'polling');
     f.w._printerFetchFailed = true;
     assert.equal(await f.w.fetchData({silent: true}), true);

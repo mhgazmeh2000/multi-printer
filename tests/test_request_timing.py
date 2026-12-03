@@ -47,7 +47,9 @@ class RequestTimingTests(unittest.TestCase):
         self.warning.assert_called_once()
         self.assertEqual(self.report(), {
             'operation': 'api_printers', 'total_ms': 6000.0,
-            'failed': False, 'stages_ms': {'yield_history': 6000.0},
+            'failed': False, 'thread': threading.current_thread().name,
+            'method': None, 'path': None,
+            'stages_ms': {'yield_history': 6000.0},
         })
         self.assertNotIn('private', str(self.warning.call_args))
 
@@ -108,12 +110,17 @@ class RequestTimingTests(unittest.TestCase):
             self.assertEqual(two.result(timeout=10), ('two',))
 
     def test_real_api_preserves_payload_and_reports_slow_yield_stage(self):
+        import threading
         from flask import Flask
         from core import store
         from web.routes import printers
         app = Flask(__name__)
         app.register_blueprint(printers.bp)
+        printers._yield_snapshot.update({"states": None, "at": 0.0})
+        printers._yield_snapshot_refreshing = False
+        caller_threads = []
         def slow_yield_status():
+            caller_threads.append(threading.current_thread().name)
             with timing.timing_stage('yield_history'):
                 self.now += 6
             return []
@@ -125,13 +132,19 @@ class RequestTimingTests(unittest.TestCase):
              patch('core.yield_engine.get_yield_status', side_effect=slow_yield_status):
             response = app.test_client().get('/api/printers')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()['printers'], [])
-        self.assertEqual(response.get_json()['meta']['total'], 0)
-        warm.assert_called_once_with([])
-        self.warning.assert_called_once()
+        body = response.get_json()
+        self.assertEqual(body['printers'], [])
+        self.assertEqual(body['meta']['total'], 0)
+        # The expensive yield history is never computed on the request thread: a cold
+        # snapshot is reported as pending and rebuilt by one background thread.
+        self.assertTrue(body['meta']['yield_pending'])
+        # One inline batch warm for this request, one more from the background build.
+        warm.assert_any_call([])
+        # The request thread never runs the heavy pass; the background builder does.
+        self.assertTrue(caller_threads)
+        self.assertNotIn('MainThread', caller_threads)
         report = self.report()
-        self.assertEqual(report['stages_ms']['yield_history'], 6000.0)
-        self.assertEqual(report['stages_ms']['yield_status'], 6000.0)
+        self.assertNotIn('yield_history', report['stages_ms'])
         for key in ('snapshot_and_permissions', 'data_lock_wait', 'printers_lock_wait',
                     'previous_cache', 'metadata', 'serialize'):
             self.assertIn(key, report['stages_ms'])

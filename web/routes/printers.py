@@ -9,7 +9,7 @@
 #                core.enhanced_collector, core.oid.scanner, core.poller, core.snmp.oid_map,
 #                core.snmp.protocol, core.store, core.yield_engine, web.auth | external: flask,
 #                flask_login
-# @notes:        Reads environment variables: ENABLE_DEBUG_ENDPOINTS.
+# @notes:        Reads environment variables: ENABLE_DEBUG_ENDPOINTS, YIELD_SNAPSHOT_TTL_SECONDS.
 # =============================================================================
 
 """Printer management and debugging API routes."""
@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import threading
+import time
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
@@ -37,6 +38,125 @@ log = logging.getLogger("PrinterMonitor")
 bp = Blueprint("printers", __name__)
 
 _IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+# Shared, printer-wide yield state + previous-counter snapshot.
+# The full ``get_yield_status()`` pass is very heavy on a large toner history, so the
+# dashboard must not run it once per request. One snapshot is refreshed at most once
+# per TTL, guarded by a lock/single-flight flag so concurrent requests never duplicate
+# the computation. Nothing user-specific is cached here: per-user filtering and the
+# final response are still built for every request.
+_YIELD_SNAPSHOT_TTL_ENV = "YIELD_SNAPSHOT_TTL_SECONDS"
+_YIELD_SNAPSHOT_TTL_DEFAULT = 300.0
+
+
+def _yield_snapshot_ttl_seconds(environ=None):
+    """Snapshot lifetime in seconds; YIELD_SNAPSHOT_TTL_SECONDS overrides the default."""
+    source = os.environ if environ is None else environ
+    raw = str(source.get(_YIELD_SNAPSHOT_TTL_ENV, "") or "").strip()
+    if not raw:
+        return _YIELD_SNAPSHOT_TTL_DEFAULT
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        log.warning("Ignoring invalid %s=%r; using %.0fs",
+                    _YIELD_SNAPSHOT_TTL_ENV, raw, _YIELD_SNAPSHOT_TTL_DEFAULT)
+        return _YIELD_SNAPSHOT_TTL_DEFAULT
+
+
+_YIELD_SNAPSHOT_TTL = _yield_snapshot_ttl_seconds()
+_yield_snapshot_lock = threading.Lock()
+_yield_snapshot = {"states": None, "at": 0.0}
+_yield_snapshot_refreshing = False
+
+
+def _load_yield_snapshot(all_ips):
+    """Warm the previous-counter cache and build the per-IP yield state map."""
+    try:
+        with timing_stage('previous_cache'):
+            store._prev.warm_many(all_ips)
+    except Exception:
+        log.exception("previous counter cache warm failed")
+
+    states = {}
+    try:
+        from core.yield_engine import get_yield_status
+        for row in get_yield_status():
+            r_ip = row.get("printer_ip")
+            r_color = str(row.get("color") or "").lower()
+            if r_ip and r_color:
+                states.setdefault(r_ip, {})[r_color] = row
+    except Exception:
+        log.exception("yield status preload failed")
+        return None
+    return states
+
+
+def _refresh_yield_snapshot(all_ips):
+    """Recompute the snapshot and publish it atomically (single-flight)."""
+    global _yield_snapshot_refreshing
+    started_at = utc_now_iso()
+    started = time.perf_counter()
+    try:
+        states = _load_yield_snapshot(list(all_ips))
+    except Exception:
+        log.exception("yield snapshot refresh failed")
+        states = None
+    elapsed = time.perf_counter() - started
+    with _yield_snapshot_lock:
+        if states is not None:
+            _yield_snapshot["states"] = states
+            _yield_snapshot["at"] = time.monotonic()
+        _yield_snapshot_refreshing = False
+    if states is None:
+        log.warning(
+            "yield snapshot refresh failed in %.2fs (started %s, finished %s, thread=%s)",
+            elapsed, started_at, utc_now_iso(), threading.current_thread().name,
+        )
+    else:
+        log.info(
+            "yield snapshot refreshed in %.2fs (started %s, finished %s, printers=%d, thread=%s)",
+            elapsed, started_at, utc_now_iso(), len(states), threading.current_thread().name,
+        )
+
+
+def _yield_states(all_ips):
+    """Return ``(states, yield_pending)`` for the shared yield snapshot.
+
+    The heavy ``get_yield_status()`` pass never runs on the request thread: a missing
+    or stale snapshot is served as-is (empty when cold) while exactly one background
+    thread rebuilds it, single-flight through ``_yield_snapshot_refreshing``.
+    """
+    global _yield_snapshot_refreshing
+    with _yield_snapshot_lock:
+        states = _yield_snapshot["states"]
+        fresh = states is not None and (time.monotonic() - _yield_snapshot["at"]) < _YIELD_SNAPSHOT_TTL
+        if fresh:
+            return states, False
+        pending = states is None
+        if _yield_snapshot_refreshing:
+            return states or {}, pending
+        _yield_snapshot_refreshing = True
+    threading.Thread(
+        target=_refresh_yield_snapshot,
+        args=(all_ips,),
+        daemon=True,
+        name="yield-snapshot-refresh",
+    ).start()
+    return states or {}, pending
+
+
+def _snapshot_rows(all_ips, ip=None):
+    """Flatten the shared yield snapshot into status rows (never computes it inline).
+
+    ``ip`` limits the result to one device's colors; it never starts a targeted scan.
+    """
+    states, _pending = _yield_states(list(all_ips))
+    if ip:
+        states = {ip: states.get(ip)} if states.get(ip) else {}
+    rows = []
+    for per_color in states.values():
+        rows.extend(per_color.values())
+    return rows
 
 
 def _is_valid_ip(ip: str) -> bool:
@@ -310,20 +430,14 @@ def api_printers():
                     data[key] = configured[key]
 
         all_ips = [ip for ip in (list(cfg_by_ip.keys()) + [d.get("ip") for d in snap]) if ip]
+
+    # Previous counters come from one batched query (a single connection); the heavy
+    # yield history is shared and served from the TTL snapshot, never on this thread.
     with timing_stage('previous_cache'):
         store._prev.warm_many(all_ips)
 
     with timing_stage('yield_status'):
-        preloaded_states = {}
-        try:
-            from core.yield_engine import get_yield_status
-            for row in get_yield_status():
-                r_ip = row.get("printer_ip")
-                r_color = str(row.get("color") or "").lower()
-                if r_ip and r_color:
-                    preloaded_states.setdefault(r_ip, {})[r_color] = row
-        except Exception:
-            preloaded_states = {}
+        preloaded_states, yield_pending = _yield_states(all_ips)
 
     with timing_stage('metadata'):
         seen = {d["ip"] for d in snap if d.get("ip")}
@@ -347,18 +461,34 @@ def api_printers():
             "poll_count": store.poll_stats["count"],
             "last_poll": store.poll_stats["last"],
             "poll_interval": POLL_INTERVAL,
+            "yield_pending": yield_pending,
         }})
 
 
 @bp.route('/api/printer/<path:ip>')
+@trace_slow_request('api_printer')
 def api_printer(ip):
-    """Return the data of one printer."""
+    """Return the data of one printer.
 
-    if not user_can_access_office(current_user, ip):
-        return jsonify({"error": "forbidden"}), 403
-    with store.data_lock:
-        d = dict(store.printer_data.get(ip) or {}) if store.printer_data.get(ip) else None
-    return jsonify(_printer_response(_attach_yield_metadata(d))) if d else (jsonify({"error": "not found"}), 404)
+    Yield metadata comes from the shared snapshot only (this device's slice of it): the
+    heavy ``get_yield_status()`` pass never runs on the request thread, so a cold snapshot
+    yields the previous-counter fallback instead of a second inline history scan.
+    """
+
+    with timing_stage('snapshot_and_permissions'):
+        if not user_can_access_office(current_user, ip):
+            return jsonify({"error": "forbidden"}), 403
+        with store.data_lock:
+            d = dict(store.printer_data.get(ip) or {}) if store.printer_data.get(ip) else None
+    if not d:
+        return jsonify({"error": "not found"}), 404
+
+    with timing_stage('yield_status'):
+        preloaded_states, _pending = _yield_states([ip])
+    with timing_stage('metadata'):
+        d = _printer_response(_attach_yield_metadata(d, preloaded_states=preloaded_states))
+    with timing_stage('serialize'):
+        return jsonify(d)
 
 
 @bp.route('/api/debug/printer/<path:ip>')

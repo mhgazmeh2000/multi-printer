@@ -779,12 +779,13 @@ function renderPrinterCard(p) {
 // a status banner is shown, and we refresh immediately when the tab or network comes back.
 let _fetchInFlight = false;
 let _retryTimer = null;
-let _retryDelay = 5000;
-const RETRY_DELAY_BASE = 5000;
-const RETRY_DELAY_MAX  = 60000;
+const RETRY_DELAYS = [5000, 10000, 20000, 60000];
+let _retryAttempt = 0;
+const FETCH_TIMEOUT_MS = 15000;
 let _lastFetchOkAt = 0;
 let _errToastShown = false;
 let _connBanner = null;
+let _staleBadge = null;
 
 function _getConnBanner() {
   if (_connBanner && document.body && document.body.contains(_connBanner)) return _connBanner;
@@ -811,11 +812,36 @@ function _syncConnBanner() {
 }
 function _hideConnBanner() { if (_connBanner) _connBanner.style.display = 'none'; }
 
+function _getStaleBadge() {
+  if (_staleBadge && document.body && document.body.contains(_staleBadge)) return _staleBadge;
+  const b = document.createElement('div');
+  b.id = 'stale-data-badge';
+  b.style.cssText = 'position:fixed;top:12px;right:12px;z-index:9999;background:#b45309;color:#fff;padding:6px 12px;border-radius:8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none;direction:rtl;';
+  (document.body || document.documentElement).appendChild(b);
+  _staleBadge = b;
+  return b;
+}
+function _showStaleBadge() {
+  const badge = _getStaleBadge();
+  let stamp = '';
+  if (_lastFetchOkAt) {
+    const d = new Date(_lastFetchOkAt);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    stamp = ` — آخرین به‌روزرسانی موفق: ${hh}:${mm}:${ss}`;
+  }
+  badge.textContent = `⚠ داده قدیمی${stamp}`;
+  badge.style.display = 'block';
+}
+function _hideStaleBadge() { if (_staleBadge) _staleBadge.style.display = 'none'; }
+
 function scheduleFetchRetry() {
   if (_retryTimer) return; // prevent a duplicate timer
   _showConnBanner();
-  const delay = _retryDelay;
-  _retryDelay = Math.min(_retryDelay * 2, RETRY_DELAY_MAX);
+  _showStaleBadge();
+  const delay = RETRY_DELAYS[Math.min(_retryAttempt, RETRY_DELAYS.length - 1)];
+  _retryAttempt += 1;
   _retryTimer = setTimeout(() => { _retryTimer = null; fetchData(); }, delay);
 }
 
@@ -829,7 +855,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') _immediateRefreshIfStale();
 });
 window.addEventListener('online', () => {
-  _retryDelay = RETRY_DELAY_BASE;
+  _retryAttempt = 0;
   _immediateRefreshIfStale();
 });
 
@@ -906,7 +932,7 @@ async function fetchData(opts = {}) {
   if (!silent && _retryTimer) { clearTimeout(_retryTimer); _retryTimer = null; }
   if (!silent) setDot('fetch');
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(`${API}/api/printers`, { cache: 'no-store', signal: controller.signal });
     if (response.status === 401) {
@@ -927,9 +953,10 @@ async function fetchData(opts = {}) {
     renderAccessPanel(st);
     populatePrinterSelect();
     _printerFetchFailed = false;
-    _retryDelay = RETRY_DELAY_BASE;
+    _retryAttempt = 0;
     _errToastShown = false;
     if (_retryTimer) { clearTimeout(_retryTimer); _retryTimer = null; }
+    _hideStaleBadge();
     _syncConnBanner();
     setDot('on');
     if (!silent) {
@@ -944,10 +971,10 @@ async function fetchData(opts = {}) {
     _scheduleStartupWarmupIfNeeded(pr.meta, st);
     return true;
   } catch (e) {
-    console.warn('Printer snapshot refresh failed:', e.name === 'AbortError' ? 'timeout (30s)' : e);
+    console.warn('Printer snapshot refresh failed:', e.name === 'AbortError' ? `timeout (${FETCH_TIMEOUT_MS / 1000}s)` : e);
     _printerFetchFailed = true;
     setDot('err');
-    scheduleFetchRetry();
+    scheduleFetchRetry(); // keeps the last successful render on screen with the stale badge
     if (!silent) {
       // toast only for the initial failure — not repeated on every retry (anti-spam)
       if (!_errToastShown) { toast('اطلاعات چاپگرها تازه نشد؛ تلاش مجدد خودکار', 'e'); _errToastShown = true; }

@@ -45,8 +45,30 @@ SNMP_ERROR_NAMES = {
 # so that it is not probed again in every pull.
 _SNMP_VERSION_CACHE = {}
 _version_cache_lock = threading.Lock()
-_NEGATIVE_CACHE_TTL = 30.0
+# Offline devices get a backoff: the first miss is remembered for 300s and each further
+# consecutive failure doubles it, capped at 300s, so a dead printer is not fully re-probed
+# (up to 14 OIDs x 2 versions x 2 passes) on every poll cycle.
+_NEGATIVE_CACHE_TTL = 300.0
+_NEGATIVE_CACHE_MAX = 300.0
 _POSITIVE_CACHE_TTL = 3600.0
+
+# While a printer is inside its offline backoff the heavy version probe is skipped, but one
+# cheap sysUpTime GET is still allowed at most this often, so a device that comes back is
+# noticed within a minute instead of waiting out the whole backoff window.
+_OFFLINE_LIVENESS_INTERVAL = 60.0
+_OFFLINE_LIVENESS_TIMEOUT = 1.5
+_OFFLINE_LIVENESS_OID = "1.3.6.1.2.1.1.3.0"  # sysUpTime
+
+# Per printer/community offline backoff (consecutive failed probes).
+_OFFLINE_BACKOFF = {}
+_offline_backoff_lock = threading.Lock()
+
+# One probe in flight per printer/community. Two concurrent probes of the same dead device
+# both failed and both recorded a failure, so one poll cycle could jump the ladder from 300s
+# to 600s. A caller that finds the key busy waits for the running probe and then re-reads the
+# backoff/version cache it published, instead of probing again.
+_PROBE_INFLIGHT = {}
+_probe_inflight_lock = threading.Lock()
 
 
 def _version_cache_key(ip: str, community: str) -> str:
@@ -88,7 +110,84 @@ def _set_cached_version(ip: str, community: str, version: int | None, ttl: float
 
 
 
+def _offline_backoff_remaining(ip: str, community: str) -> float:
+    """Seconds left before an offline printer may be probed again (0 = probe now)."""
+    key = _version_cache_key(ip, community)
+    with _offline_backoff_lock:
+        entry = _OFFLINE_BACKOFF.get(key)
+        if not entry:
+            return 0.0
+        return max(0.0, entry["next_probe_at"] - time.monotonic())
+
+
+def _record_probe_failure(ip: str, community: str) -> float:
+    """Register a failed probe and return the backoff applied, in seconds."""
+    key = _version_cache_key(ip, community)
+    now = time.monotonic()
+    with _offline_backoff_lock:
+        failures = int((_OFFLINE_BACKOFF.get(key) or {}).get("failures") or 0) + 1
+        delay = min(_NEGATIVE_CACHE_TTL * (2 ** (failures - 1)), _NEGATIVE_CACHE_MAX)
+        _OFFLINE_BACKOFF[key] = {
+            "failures": failures,
+            "next_probe_at": now + delay,
+            # We probed just now, so the first light liveness probe waits a full interval.
+            "last_liveness_at": now,
+        }
+    return delay
+
+
+def _offline_liveness_due(ip: str, community: str) -> bool:
+    """Claim the next light liveness slot for a backed-off printer (at most one per interval)."""
+    key = _version_cache_key(ip, community)
+    now = time.monotonic()
+    with _offline_backoff_lock:
+        entry = _OFFLINE_BACKOFF.get(key)
+        if entry is None:
+            return False
+        last = entry.get("last_liveness_at")
+        if last is not None and (now - last) < _OFFLINE_LIVENESS_INTERVAL:
+            return False
+        entry["last_liveness_at"] = now
+    return True
+
+
+def _probe_liveness(ip: str, community: str, port: int = 161) -> bool:
+    """One cheap sysUpTime GET for an offline printer; True when it answered."""
+    if not _offline_liveness_due(ip, community):
+        return False
+    for version in (1, 2):
+        if snmp_get(ip, _OFFLINE_LIVENESS_OID, community, port,
+                    _OFFLINE_LIVENESS_TIMEOUT, version=version) is not None:
+            log.info(f"SNMP liveness: {ip} answered sysUpTime (v{version}); offline backoff cleared")
+            return True
+    return False
+
+
+def _clear_probe_failure(ip: str, community: str) -> None:
+    """Drop the offline backoff after a successful probe."""
+    key = _version_cache_key(ip, community)
+    with _offline_backoff_lock:
+        _OFFLINE_BACKOFF.pop(key, None)
+
+
 def _detect_snmp_version(ip: str, community: str, port: int = 161, probe_timeout: float = 1.5) -> int | None:
+    """Detect (and cache) the SNMP version, with one in-flight probe per ip|community.
+
+    A second caller for the same key never starts a competing probe: it waits for the one
+    already running and then re-reads the backoff/version cache that it published, so the
+    same dead device is not counted twice in the offline ladder.
+    """
+    key = _version_cache_key(ip, community)
+    with _probe_inflight_lock:
+        guard = _PROBE_INFLIGHT.get(key)
+        if guard is None:
+            guard = threading.Lock()
+            _PROBE_INFLIGHT[key] = guard
+    with guard:
+        return _probe_snmp_version(ip, community, port, probe_timeout)
+
+
+def _probe_snmp_version(ip: str, community: str, port: int = 161, probe_timeout: float = 1.5) -> int | None:
     """
     SNMP version detection with several common and vendor-specific OIDs.
 
@@ -97,6 +196,15 @@ def _detect_snmp_version(ip: str, community: str, port: int = 161, probe_timeout
     Therefore, for backward compatibility and supporting incompatible models,
     We try several OIDs in sequence.
     """
+    backoff_left = _offline_backoff_remaining(ip, community)
+    if backoff_left > 0:
+        # Stay cheap when offline: skip the full probe, but let one sysUpTime GET through
+        # every _OFFLINE_LIVENESS_INTERVAL so a recovered device is not missed for minutes.
+        if not _probe_liveness(ip, community, port):
+            log.debug(f"SNMP backoff: {ip} skipped (offline, {backoff_left:.0f}s left)")
+            return None
+        _clear_probe_failure(ip, community)
+
     found, cached_version = _get_cached_version(ip, community)
     if found:
         return cached_version
@@ -125,6 +233,7 @@ def _detect_snmp_version(ip: str, community: str, port: int = 161, probe_timeout
             # 🔥 Previous change: v1 is tested first (because it is more common in real networks)
             res_v1 = snmp_get(ip, oid, community, port, attempt_timeout, version=1)
             if res_v1 is not None:
+                _clear_probe_failure(ip, community)
                 _set_cached_version(ip, community, 1, _POSITIVE_CACHE_TTL)
                 log.debug(f"SNMP cache: {ip} -> v1 using {oid} (timeout={attempt_timeout}s)")
                 return 1
@@ -132,13 +241,15 @@ def _detect_snmp_version(ip: str, community: str, port: int = 161, probe_timeout
             # Then v2c
             res_v2 = snmp_get(ip, oid, community, port, attempt_timeout, version=2)
             if res_v2 is not None:
+                _clear_probe_failure(ip, community)
                 _set_cached_version(ip, community, 2, _POSITIVE_CACHE_TTL)
                 log.info(f"SNMP cache: {ip} -> v2c using {oid} (v1 failed, timeout={attempt_timeout}s)")
                 return 2
 
     # None of them answered; Probably the device is offline or SNMP blocked.
-    log.debug(f"SNMP cache: {ip} unreachable (all probe OIDs failed in 2 passes, cached for {_NEGATIVE_CACHE_TTL:.0f}s)")
-    _set_cached_version(ip, community, None, _NEGATIVE_CACHE_TTL)
+    delay = _record_probe_failure(ip, community)
+    log.info(f"SNMP cache: {ip} unreachable (all probe OIDs failed in 2 passes, next probe in {delay:.0f}s)")
+    _set_cached_version(ip, community, None, delay)
     return None
 
 
