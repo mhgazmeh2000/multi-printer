@@ -164,10 +164,19 @@ def _probe_liveness(ip: str, community: str, port: int = 161) -> bool:
 
 
 def _clear_probe_failure(ip: str, community: str) -> None:
-    """Drop the offline backoff after a successful probe."""
+    """Drop the offline backoff and any negative version-cache entry after the device answers.
+
+    Only a *negative* entry (version None) is removed; a positive cached version is kept.
+    Without this, a recovered printer stayed "offline" until the negative TTL expired,
+    because the version cache still held None after the backoff was cleared.
+    """
     key = _version_cache_key(ip, community)
     with _offline_backoff_lock:
         _OFFLINE_BACKOFF.pop(key, None)
+    with _version_cache_lock:
+        entry = _SNMP_VERSION_CACHE.get(key)
+        if isinstance(entry, dict) and entry.get("version") is None:
+            _SNMP_VERSION_CACHE.pop(key, None)
 
 
 def _detect_snmp_version(ip: str, community: str, port: int = 161, probe_timeout: float = 1.5) -> int | None:

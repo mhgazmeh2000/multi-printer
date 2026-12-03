@@ -598,6 +598,14 @@ def clear_module_caches():
         clear_version_cache()
     except Exception:  # pragma: no cover
         pass
+    # Offline backoff (300 s) is process-global. Each replay phase is a fresh scenario, so the
+    # recorded golden expectations (made before the backoff existed) must not inherit it.
+    try:
+        from core.snmp import protocol as _snmp_protocol
+        _snmp_protocol._OFFLINE_BACKOFF.clear()
+        _snmp_protocol._PROBE_INFLIGHT.clear()
+    except Exception:  # pragma: no cover
+        pass
 
 
 def json_safe(obj):
