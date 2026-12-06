@@ -862,6 +862,15 @@ window.addEventListener('online', () => {
 let _dataRevision = 0;
 let _logsRevision = 0;
 let _logsFetchInFlight = false;
+// Range last applied through «اعمال فیلتر». The periodic refresh must request the
+// same range, otherwise it replaces the filtered table with the newest 500 rows.
+let _globalLogRange = { start: null, end: null };
+const BACKGROUND_LOG_LIMIT = 500;
+const FILTERED_LOG_LIMIT = 10000;
+
+function _globalLogRangeActive() {
+  return Boolean(_globalLogRange.start || _globalLogRange.end);
+}
 let _startupWarmupTimer = null;
 let _startupWarmupTicks = 0;
 const STARTUP_WARMUP_MAX_TICKS = 20;
@@ -873,7 +882,10 @@ async function fetchLogsInBackground() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    const res = await fetch(`${API}/api/logs/all?limit=500`, { cache: 'no-store', signal: controller.signal });
+    let url = `${API}/api/logs/all?limit=${_globalLogRangeActive() ? FILTERED_LOG_LIMIT : BACKGROUND_LOG_LIMIT}`;
+    if (_globalLogRange.start) url += `&start=${encodeURIComponent(_globalLogRange.start)}`;
+    if (_globalLogRange.end) url += `&end=${encodeURIComponent(_globalLogRange.end)}`;
+    const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
     if (res.status === 401 || res.status === 403 || !res.ok) return;
     const lg = await res.json();
     allEvents = lg.events || [];
@@ -2582,6 +2594,9 @@ async function applyDateFilter(ip) {
       renderLogTable(events, 'global-log', 'global-log-count');
     }
     if (_pgState['global-log']) _pgState['global-log'].page = 1;
+    // Remember what was applied so the poll-cycle refresh keeps the same window
+    // instead of dropping the filter on every background fetch.
+    if (!ip) _globalLogRange = { start: start || null, end: end || null };
     toast(`${events.length} رویداد یافت شد`, 's');
   } catch (e) {
     console.error(e);
