@@ -193,7 +193,7 @@ class SupplyUsageEndToEndTests(unittest.TestCase):
         import copy
         from tests.golden_harness import FIXTURE_DIR, replay_enhanced
         from core.supply_usage import usage_view
-        fixture = json.loads((FIXTURE_DIR / 'enhanced_01_hp_color_toner_full.json').read_text())
+        fixture = json.loads((FIXTURE_DIR / 'enhanced_01_hp_color_toner_full.json').read_text(encoding='utf-8'))
         ip = fixture['input']['printer']['ip']
         phase = fixture['input']['phases'][0]
         phases = []

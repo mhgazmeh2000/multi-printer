@@ -34,7 +34,7 @@ class SupplyUsagePrecisionTests(unittest.TestCase):
     def test_enhanced_collector_and_authenticated_api_keep_all_digits(self):
         from web import create_app
         from models import User
-        fixture = json.loads((FIXTURE_DIR / 'enhanced_04_toshiba_offline_then_online.json').read_text())
+        fixture = json.loads((FIXTURE_DIR / 'enhanced_04_toshiba_offline_then_online.json').read_text(encoding='utf-8'))
         for phase in fixture['input']['phases']:
             for device in phase.get('devices', {}).values():
                 oids = device.get('oids', {})

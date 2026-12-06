@@ -122,7 +122,7 @@ class CounterDiagnosticsTests(unittest.TestCase):
     def test_enhanced_path_times_existing_toshiba_reads(self):
         from tests.golden_harness import FIXTURE_DIR, replay_enhanced
         from core import enhanced_collector as enhanced
-        fixture = json.loads((FIXTURE_DIR / 'enhanced_04_toshiba_offline_then_online.json').read_text())
+        fixture = json.loads((FIXTURE_DIR / 'enhanced_04_toshiba_offline_then_online.json').read_text(encoding='utf-8'))
         with patch.object(enhanced, '_counters_event', wraps=base._counters_event) as event:
             replay_enhanced(fixture)
         reads = event.call_args.kwargs['counter_readings']
