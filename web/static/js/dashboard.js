@@ -3536,8 +3536,20 @@ function _ensurePollCycleSync() {
           bar.setAttribute('aria-busy', String(view.state === 'polling'));
         }
         if (cfill) {
+          const pct = Number(view.percent) || 0;
+          const prev = cfill.dataset.pct ? Number(cfill.dataset.pct) : null;
+          // Default is a hard snap so a new cycle never crawls backwards across the
+          // whole interval; only continuous motion is animated.
           cfill.style.transition = 'none';
-          cfill.style.width = `${view.percent}%`;
+          if (prev !== null && view.state === 'polling') {
+            cfill.style.transition = 'width .35s ease-out';
+          } else if (prev !== null && view.state === 'idle' && Math.abs(pct - prev) <= 15) {
+            // Repaints land once per second, so a one-second linear tween makes the
+            // countdown read as one continuous sweep instead of 1s steps.
+            cfill.style.transition = 'width 1s linear';
+          }
+          cfill.style.width = `${pct}%`;
+          cfill.dataset.pct = String(pct);
         }
         const label = document.getElementById('poll-cycle-label');
         if (label) label.textContent = view.text;

@@ -168,3 +168,31 @@ body::before, body::after { content: none !important; }   /* scan-lines + cyan g
 @media (prefers-reduced-motion: reduce) {
   .ui-panel, .ui-btn, .ui-dot, .ui-chip, .ui-pill { transition: none !important; animation: none !important; }
 }
+
+/* ───────── Standard scrollbar — the ONE shape every scroll container uses ───────── */
+/* Applies to every scrolling element in the app (sidebar, main pane, tables,
+   modals, lists, dropdowns, textareas…); colors come from --scrollbar-*, which
+   are set per theme in this file. No other scrollbar rules exist in the project. */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid var(--scrollbar-track);   /* 2px gap between thumb and track */
+  border-radius: 999px;
+  min-height: 28px;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+*::-webkit-scrollbar-thumb:active { background: var(--scrollbar-thumb-active); }
+*::-webkit-scrollbar-corner { background: var(--scrollbar-track); }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+/* Engines without ::-webkit-scrollbar (Firefox): the same thin, themed bar. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
