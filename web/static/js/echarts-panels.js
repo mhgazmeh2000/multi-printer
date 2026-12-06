@@ -13,6 +13,21 @@
 (function (global) {
   "use strict";
 
+  // Canvas (ECharts/zrender) cannot parse CSS variables → resolve "var(--x)" to the real colour first.
+  function resolveColor(c) {
+    if (typeof c !== "string" || c.indexOf("var(") === -1) return c;
+    const m = c.match(/var\((--[^),\s]+)/);
+    const v = m && getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim();
+    return v || c;
+  }
+  function withAlpha(c, a) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillStyle = resolveColor(c);
+    const n = ctx.fillStyle;
+    if (n[0] === "#") { const x = parseInt(n.slice(1), 16); return `rgba(${(x >> 16) & 255},${(x >> 8) & 255},${x & 255},${a})`; }
+    return n.replace(/rgba?\(([^)]+)\)/, (_, i) => { const p = i.split(",").map((t) => t.trim()); return `rgba(${p[0]},${p[1]},${p[2]},${a})`; });
+  }
+
   const ECH = global.PrintGuardECharts;
 
   function escapePanelText(value) {
@@ -129,11 +144,11 @@
                   data: data.history,
                   smooth: true,
                   symbol: "none",
-                  lineStyle: { width: 2, color: color },
+                  lineStyle: { width: 2, color: resolveColor(color) },
                   areaStyle: {
                     color: new global.echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                      { offset: 0, color: color + "66" },
-                      { offset: 1, color: color + "05" },
+                      { offset: 0, color: withAlpha(color, 0.4) },
+                      { offset: 1, color: withAlpha(color, 0.02) },
                     ]),
                   },
                 },
@@ -256,9 +271,9 @@
               end: 100,
               height: 18,
               bottom: 8,
-              borderColor: "var(--border)",
+              borderColor: resolveColor("var(--border)"),
               fillerColor: "rgba(0, 212, 255, 0.15)",
-              textStyle: { color: "var(--text3)", fontSize: 10 },
+              textStyle: { color: resolveColor("var(--text3)"), fontSize: 10 },
             },
           ];
         }
@@ -290,7 +305,7 @@
           yAxis: {
             type: "category",
             data: names,
-            axisLabel: { color: "var(--text)" },
+            axisLabel: { color: resolveColor("var(--text)") },
           },
           series: [
             {
@@ -315,7 +330,7 @@
                 show: true,
                 position: "right",
                 formatter: `{c}${config.unit || "%"}`,
-                color: "var(--text2)",
+                color: resolveColor("var(--text2)"),
                 fontFamily: "var(--mono)",
               },
             },
@@ -398,7 +413,7 @@
             inRange: {
               color: ["#141720", "#0086a7", "#00d4ff", "#ea80fc"],
             },
-            textStyle: { color: "var(--text3)", fontSize: 10 },
+            textStyle: { color: resolveColor("var(--text3)"), fontSize: 10 },
           },
           series: [
             {

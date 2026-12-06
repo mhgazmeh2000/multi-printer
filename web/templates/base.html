@@ -21,7 +21,15 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/shepherd/shepherd-rtl.css', v=config.get('ASSET_VERSION', '20260609-2')) }}">
     <script src="{{ url_for('static', filename='vendor/shepherd/shepherd.min.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
     <script src="{{ url_for('static', filename='js/onboarding-tours.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
+    <script>
+      /* persisted theme for EVERY page (same key the dashboard toggle writes) — runs before first paint */
+      (function () { try { if (localStorage.getItem('dashboard-theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {} })();
+    </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=config.get('ASSET_VERSION', '20260609-2')) }}">
+    {# Design system: tokens first (variables only), then components (BEM ui-*), then the legacy bridge #}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui/tokens.css', v=config.get('ASSET_VERSION', '20260609-2')) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui/components.css', v=config.get('ASSET_VERSION', '20260609-2')) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui/legacy-bridge.css', v=config.get('ASSET_VERSION', '20260609-2')) }}">
 
     {% block head %}{% endblock %}
 </head>
@@ -31,6 +39,7 @@
     data-current-user-modules='{{ current_user.allowed_modules | default([]) | tojson if current_user.is_authenticated else "[]" }}'
     data-current-user-offices='{{ current_user.allowed_offices | default([]) | tojson if current_user.is_authenticated else "[]" }}'
 >
+    <div class="ui-orbs" aria-hidden="true"><i></i><i></i><i></i></div>
     {% block content %}{% endblock %}
 
     <script>
@@ -82,6 +91,26 @@
             }
             return r;
         };
+    </script>
+    <!-- Component library (factory pattern: each component exposes { el, update() }) -->
+    <script src="{{ url_for('static', filename='js/ui/components.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
+    <script>
+        // Shared modal behaviour: [data-ui-close], overlay click and Escape close the
+        // nearest .ui-modal-overlay. Pages that must reset state pass a close_hook.
+        (function () {
+            const hide = (el) => { if (el) el.style.display = 'none'; };
+            document.addEventListener('click', (event) => {
+                const closer = event.target.closest('[data-ui-close]');
+                if (closer) { hide(closer.closest('.ui-modal-overlay')); return; }
+                if (event.target.classList.contains('ui-modal-overlay')) hide(event.target);
+            });
+            document.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape') return;
+                document.querySelectorAll('.ui-modal-overlay').forEach((overlay) => {
+                    if (getComputedStyle(overlay).display !== 'none') hide(overlay);
+                });
+            });
+        })();
     </script>
     {% block global_scripts %}{% endblock %}
     {% if load_dashboard_scripts | default(true) %}

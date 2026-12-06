@@ -1,320 +1,284 @@
 {#
   @file:         web/templates/users.html
   @brief:        Admin page for managing users, roles and office access.
-  @details:      Responsibilities: Render the users table, forms and the settings panel.
-  @dependencies: template base.html
-  @notes:        None.
+  @details:      Responsibilities: Render the users table shell and every settings modal.
+  @dependencies: template base.html, macros _ui.html, /api/users, /api/sensor-alert,
+                 /api/system-settings
+  @notes:        All element ids and global function names are JS contracts — keep them.
+                 Components: ui-toolbar, ui-panel, ui-table, ui-modal, ui-choice, ui-field.
 #}
 
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}مدیریت کاربران{% endblock %}
 
 {% block content %}
-<main class="users-page">
-  <header class="users-header">
-    <div class="users-header-copy">
-      <h1>مدیریت کاربران</h1>
-      <p>مدیریت نقش‌ها، تأیید حساب، سطح دسترسی دفاتر و ماژول‌ها فقط برای ادمین در دسترس است.</p>
-    </div>
-    <div class="users-header-actions">
-      <button class="btn btn-ghost" type="button" onclick="openAccessHelpModal()">ⓘ راهنمای نقش‌ها و دسترسی‌ها</button>
-      <button class="btn btn-green" type="button" onclick="openUserAddModal()">➕ افزودن کاربر</button>
-      <button class="btn btn-cyan" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
-      <button class="btn btn-yellow" type="button" onclick="openGlobalSensorAlertModal()">🌡️ تنظیمات هشدار سنسور</button>
-      <button class="btn btn-purple" type="button" onclick="openSystemSettingsModal()">⚙️ تطغینات سیستم</button>
-      <a class="btn btn-cyan" href="{{ url_for('dashboard.index') }}">← بازگشت به داشبورد</a>
-    </div>
-  </header>
+{{ ui.page_start() }}
 
-  <section class="users-card">
-    <div class="users-toolbar">
-      <span id="users-status" class="users-status">در حال بارگذاری...</span>
-    </div>
+  {% call ui.toolbar('مدیریت کاربران', 'نقش‌ها، تأیید حساب، سطح دسترسی دفاتر و ماژول‌ها — فقط برای ادمین', '👥') %}
+    <button class="ui-btn" type="button" onclick="openAccessHelpModal()">ⓘ راهنمای نقش‌ها</button>
+    <button class="ui-btn ui-btn--success" type="button" onclick="openUserAddModal()">➕ افزودن کاربر</button>
+    <button class="ui-btn" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
+    <button class="ui-btn ui-btn--warn" type="button" onclick="openGlobalSensorAlertModal()">🌡️ هشدار سنسور</button>
+    <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
+    <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
+  {% endcall %}
 
-    <div class="users-table-wrap">
-      <table class="users-table">
-        <thead>
-          <tr>
-            <th>نام کاربری</th>
-            <th>ایمیل</th>
-            <th>نقش</th>
-            <th>تأیید</th>
-            <th>دسترسی</th>
-            <th>عملیات</th>
-          </tr>
-        </thead>
-        <tbody id="users-tbody">
-          <tr>
-            <td colspan="6" class="users-empty-cell">
-              <div class="loading-spinner">در حال دریافت کاربران...</div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-</main>
+  {{ ui.content_start() }}
+    {% call ui.panel_start('کاربران سیستم', '👤') %}
+      <span class="ui-status" id="users-status" aria-live="polite">در حال بارگذاری...</span>
+    {% endcall %}
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead>
+            <tr>
+              <th>نام کاربری</th>
+              <th>ایمیل</th>
+              <th>نقش</th>
+              <th>تأیید</th>
+              <th>دسترسی</th>
+              <th>عملیات</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody">
+            <tr>
+              <td colspan="6" class="ui-table__empty">
+                <span class="ui-muted">در حال دریافت کاربران...</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    {{ ui.panel_end() }}
+  {{ ui.content_end() }}
 
-<div class="modal-overlay" id="access-help-modal" style="display:none" onclick="if (event.target === this) closeAccessHelpModal()">
-  <div class="modal users-modal access-help-modal" onclick="event.stopPropagation()">
-    <div class="users-modal-header">
-      <div>
-        <h3>ⓘ راهنمای نقش‌ها و دسترسی‌ها</h3>
-        <p class="users-modal-hint">دسترسی نهایی هر کاربر از ترکیب نقش، ماژول و دفتر مجاز تعیین می‌شود.</p>
+  {# ── Role / access help ─────────────────────────────────────────── #}
+  {{ ui.modal_start('access-help-modal', 'راهنمای نقش‌ها و دسترسی‌ها', 'دسترسی نهایی هر کاربر از ترکیب نقش، ماژول و دفتر مجاز تعیین می‌شود.', 'ui-modal--lg', 'ⓘ', close_hook='closeAccessHelpModal') }}
+    <div class="ui-modal__section">
+      <span class="ui-modal__section-title">نقش‌ها</span>
+      <div class="ui-form-grid">
+        <article class="ui-panel"><div class="ui-panel__body ui-stack ui-stack--tight">
+          <span class="ui-badge ui-badge--danger">admin</span>
+          <p class="ui-text-sm ui-muted" style="margin:0">دسترسی کامل به همهٔ دفاتر، ماژول‌ها و عملیات مدیریتی دارد. تنظیم دفاتر و ماژول‌ها برای admin اعمال نمی‌شود.</p>
+        </div></article>
+        <article class="ui-panel"><div class="ui-panel__body ui-stack ui-stack--tight">
+          <span class="ui-badge ui-badge--info">manager</span>
+          <p class="ui-text-sm ui-muted" style="margin:0">فقط به ماژول‌ها و دفاتری دسترسی دارد که برای او انتخاب شده‌اند و می‌تواند عملیات مجاز همان بخش‌ها را انجام دهد.</p>
+        </div></article>
+        <article class="ui-panel"><div class="ui-panel__body ui-stack ui-stack--tight">
+          <span class="ui-badge ui-badge--neutral">viewer</span>
+          <p class="ui-text-sm ui-muted" style="margin:0">برای مشاهدهٔ اطلاعات استفاده می‌شود و مانند manager فقط در محدودهٔ ماژول‌ها و دفاتر انتخاب‌شده فعالیت می‌کند.</p>
+        </div></article>
       </div>
     </div>
-    <div class="users-modal-body access-help-body">
-      <section class="access-help-section">
-        <h4>نقش‌ها</h4>
-        <div class="access-help-grid">
-          <article><strong>admin</strong><p>دسترسی کامل به همهٔ دفاتر، ماژول‌ها و عملیات مدیریتی دارد. تنظیم دفاتر و ماژول‌ها برای admin اعمال نمی‌شود.</p></article>
-          <article><strong>manager</strong><p>فقط به ماژول‌ها و دفاتری دسترسی دارد که برای او انتخاب شده‌اند و می‌تواند عملیات مجاز همان بخش‌ها را انجام دهد.</p></article>
-          <article><strong>viewer</strong><p>برای مشاهدهٔ اطلاعات استفاده می‌شود و مانند manager فقط در محدودهٔ ماژول‌ها و دفاتر انتخاب‌شده فعالیت می‌کند.</p></article>
-        </div>
-      </section>
-      <section class="access-help-section">
-        <h4>ماژول‌های مجاز</h4>
-        <ul>
-          <li><strong>پرینترها:</strong> مشاهده و مدیریت دستگاه‌ها، گروه‌بندی و عملیات مرتبط با پرینتر.</li>
-          <li><strong>رویدادها و لاگ‌ها:</strong> مشاهدهٔ تاریخچهٔ چاپ، هشدارها و رویدادهای دستگاه.</li>
-          <li><strong>گزارش‌ها و خروجی:</strong> دریافت خروجی Excel، CSV و JSON.</li>
-          <li><strong>مدیریت کاربران:</strong> مشاهده و مدیریت کاربران، نقش‌ها و سطح دسترسی آن‌ها.</li>
-        </ul>
-      </section>
-      <section class="access-help-section">
-        <h4>دفاتر مجاز</h4>
-        <p>دفاتر بر اساس زیرشبکه و گروه‌های سفارشی تعریف می‌شوند. انتخاب یک دفتر، دسترسی کاربر را به پرینترهای همان دفتر محدود می‌کند.</p>
-        <ul>
-          <li><strong>خالی:</strong> همهٔ دفاتر مجاز هستند.</li>
-          <li><strong>انتخاب چند دفتر:</strong> فقط پرینترهای همان دفاتر نمایش داده می‌شوند.</li>
-          <li><strong>گروه سفارشی:</strong> پرینترهایی که به آن گروه اختصاص داده شده‌اند قابل دسترسی خواهند بود.</li>
-        </ul>
-      </section>
-      <div class="auth-alert warning access-help-note">برای محدودسازی واقعی، نقش کاربر باید manager یا viewer باشد و حداقل یک ماژول و دفتر انتخاب شود. admin همیشه دسترسی کامل دارد.</div>
+    <div class="ui-modal__section">
+      <span class="ui-modal__section-title">ماژول‌های مجاز</span>
+      <ul class="ui-auth__points">
+        <li><strong>پرینترها:</strong> مشاهده و مدیریت دستگاه‌ها، گروه‌بندی و عملیات مرتبط با پرینتر.</li>
+        <li><strong>رویدادها و لاگ‌ها:</strong> مشاهدهٔ تاریخچهٔ چاپ، هشدارها و رویدادهای دستگاه.</li>
+        <li><strong>گزارش‌ها و خروجی:</strong> دریافت خروجی Excel، CSV و JSON.</li>
+        <li><strong>مدیریت کاربران:</strong> مشاهده و مدیریت کاربران، نقش‌ها و سطح دسترسی آن‌ها.</li>
+      </ul>
     </div>
-    <div class="form-actions users-modal-actions">
-      <button class="btn btn-ghost" type="button" onclick="closeAccessHelpModal()">بستن</button>
+    <div class="ui-modal__section">
+      <span class="ui-modal__section-title">دفاتر مجاز</span>
+      <p class="ui-text-sm ui-muted" style="margin:0">دفاتر بر اساس زیرشبکه و گروه‌های سفارشی تعریف می‌شوند. انتخاب یک دفتر، دسترسی کاربر را به پرینترهای همان دفتر محدود می‌کند.</p>
+      <ul class="ui-auth__points">
+        <li><strong>خالی:</strong> همهٔ دفاتر مجاز هستند.</li>
+        <li><strong>انتخاب چند دفتر:</strong> فقط پرینترهای همان دفاتر نمایش داده می‌شوند.</li>
+        <li><strong>گروه سفارشی:</strong> پرینترهایی که به آن گروه اختصاص داده شده‌اند قابل دسترسی خواهند بود.</li>
+      </ul>
     </div>
-  </div>
-</div>
+    {{ ui.alert('برای محدودسازی واقعی، نقش کاربر باید manager یا viewer باشد و حداقل یک ماژول و دفتر انتخاب شود. admin همیشه دسترسی کامل دارد.', 'warn') }}
+  {{ ui.modal_end('بستن', 'closeAccessHelpModal') }}
 
-<div class="modal-overlay" id="user-add-modal" style="display:none" onclick="if (event.target === this) closeUserAddModal()">
-  <div class="modal users-modal" onclick="event.stopPropagation()">
-    <div class="users-modal-header">
-      <div>
-        <h3>➕ افزودن کاربر جدید</h3>
-        <p class="users-modal-hint">نام کاربری باید انگلیسی باشد. پس از ایجاد حساب، ایمیل تنظیم رمز برای کاربر ارسال می‌شود.</p>
+  {# ── Add user ───────────────────────────────────────────────────── #}
+  {{ ui.modal_start('user-add-modal', 'افزودن کاربر جدید', 'نام کاربری باید انگلیسی باشد. پس از ایجاد حساب، ایمیل تنظیم رمز برای کاربر ارسال می‌شود.', 'ui-modal--lg', '➕', close_hook='closeUserAddModal') }}
+    <div class="ui-form-grid ui-form-grid--2">
+      <div class="ui-field">
+        <label class="ui-label" for="new-username">نام کاربری</label>
+        <input class="ui-input ui-ltr" id="new-username" type="text" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" placeholder="example.user">
+        <div class="ui-field__error" id="new-username-error"></div>
       </div>
-    </div>
-
-    <div class="users-modal-body">
-      <div class="users-form-grid">
-        <div class="form-group">
-          <label class="form-label" for="new-username">نام کاربری</label>
-          <input class="form-input" id="new-username" type="text" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" placeholder="example.user">
-          <div class="users-field-error" id="new-username-error"></div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="new-role">نقش</label>
-          <select class="form-input" id="new-role">
-            <option value="admin">admin</option>
-            <option value="manager">manager</option>
-            <option value="viewer" selected>viewer</option>
-          </select>
-          <div class="users-field-error" id="new-role-error"></div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="new-email">ایمیل</label>
-          <input class="form-input" id="new-email" type="email" autocomplete="off" placeholder="user@example.com">
-          <div class="users-field-error" id="new-email-error"></div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="new-email-confirm">تکرار ایمیل <span class="users-optional">(اختیاری)</span></label>
-          <input class="form-input" id="new-email-confirm" type="email" autocomplete="off" placeholder="user@example.com">
-          <div class="users-field-error" id="new-email-confirm-error"></div>
-        </div>
+      <div class="ui-field">
+        <label class="ui-label" for="new-role">نقش</label>
+        <select class="ui-select ui-ltr" id="new-role">
+          <option value="admin">admin</option>
+          <option value="manager">manager</option>
+          <option value="viewer" selected>viewer</option>
+        </select>
+        <div class="ui-field__error" id="new-role-error"></div>
       </div>
-
-      <fieldset id="new-access-fields" class="users-access-fields">
-      <div class="form-group">
-        <div class="users-field-head">
-          <label class="form-label">دفاتر مجاز</label>
-          <span class="users-field-note">خالی = همه دفاتر</span>
-        </div>
-        <div class="users-choice-grid" id="new-offices"></div>
+      <div class="ui-field">
+        <label class="ui-label" for="new-email">ایمیل</label>
+        <input class="ui-input ui-ltr" id="new-email" type="email" autocomplete="off" placeholder="user@example.com">
+        <div class="ui-field__error" id="new-email-error"></div>
       </div>
-
-      <div class="form-group">
-        <div class="users-field-head">
-          <label class="form-label">ماژول‌های مجاز</label>
-          <span class="users-field-note">خالی = همه ماژول‌ها</span>
-        </div>
-        <div class="users-choice-grid" id="new-modules"></div>
-      </div>
-      </fieldset>
-    </div>
-
-    <div class="form-actions users-modal-actions">
-      <button class="btn btn-green" id="create-user-btn" type="button" onclick="createUser(event)">ثبت و ارسال ایمیل</button>
-      <button class="btn users-btn-cancel" type="button" onclick="closeUserAddModal()">انصراف</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-overlay" id="user-access-modal" style="display:none" onclick="if (event.target === this) closeUserAccessModal()">
-  <div class="modal users-modal" onclick="event.stopPropagation()">
-    <div class="users-modal-header">
-      <div>
-        <h3>🔒 تنظیم دسترسی کاربر</h3>
-        <p class="users-modal-hint">هر گزینه‌ای که انتخاب شود به‌صورت محدودکننده اعمال می‌شود. اگر چیزی انتخاب نشود، همه مجاز هستند.</p>
+      <div class="ui-field">
+        <label class="ui-label" for="new-email-confirm">تکرار ایمیل <span class="ui-text-xs">(اختیاری)</span></label>
+        <input class="ui-input ui-ltr" id="new-email-confirm" type="email" autocomplete="off" placeholder="user@example.com">
+        <div class="ui-field__error" id="new-email-confirm-error"></div>
       </div>
     </div>
 
-    <div class="users-modal-body">
-      <fieldset id="access-fields" class="users-access-fields">
-      <div class="form-group">
-        <label class="form-label" for="access-user-label">کاربر</label>
-        <input class="form-input" id="access-user-label" type="text" disabled>
-      </div>
-
-      <div class="form-group">
-        <div class="users-field-head">
-          <label class="form-label">دفاتر مجاز</label>
-          <span class="users-field-note">انتخاب چندگانه</span>
+    <fieldset id="new-access-fields" class="ui-fieldset">
+      <div class="ui-field">
+        <div class="ui-row ui-row--between">
+          <label class="ui-label">دفاتر مجاز</label>
+          <span class="ui-text-xs">خالی = همه دفاتر</span>
         </div>
-        <div class="users-choice-grid" id="access-offices"></div>
+        <div class="ui-choice-grid" id="new-offices"></div>
       </div>
-
-      <div class="form-group">
-        <div class="users-field-head">
-          <label class="form-label">ماژول‌های مجاز</label>
-          <span class="users-field-note">انتخاب چندگانه</span>
+      <div class="ui-field">
+        <div class="ui-row ui-row--between">
+          <label class="ui-label">ماژول‌های مجاز</label>
+          <span class="ui-text-xs">خالی = همه ماژول‌ها</span>
         </div>
-        <div class="users-choice-grid" id="access-modules"></div>
+        <div class="ui-choice-grid" id="new-modules"></div>
       </div>
-      </fieldset>
-    </div>
-
-    <div class="form-actions users-modal-actions">
-      <button class="btn btn-cyan" id="save-access-btn" type="button" onclick="saveAccess(event)">ذخیره دسترسی</button>
-      <button class="btn users-btn-cancel" type="button" onclick="closeUserAccessModal()">انصراف</button>
-    </div>
-  </div>
-</div>
-
-
-
-
-<!-- Global Sensor Alert Modal -->
-<div class="modal-overlay" id="global-sensor-alert-modal" style="display:none" onclick="if (event.target === this) closeGlobalSensorAlertModal()">
-  <div class="modal users-modal" onclick="event.stopPropagation()">
-    <div class="users-modal-header"><div>
-      <h3>تطغیمات هشدار سنسور</h3>
-      <p class="users-modal-hint">هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل هشدار به گیرندگان انتخاب شده ارسال موشوم شود.</p>
-    </div></div>
-    <div class="users-modal-body">
-      <div class="form-group">
-        <label class="users-choice-item" style="display:flex;align-items:center;gap:10px;cursor:pointer">
-          <input type="checkbox" id="gsa-enabled">
-          <span class="users-choice-copy"><strong>فعال‌سازی هشدار سنسور</strong><small>با فعال شدن، ایمیل هشدار به گیرندگان ارسال موشوم شود.</small></span>
-        </label>
-      </div>
-      <fieldset id="gsa-fields" class="users-access-fields" style="border:1px solid var(--border-color,#2a3a2a);border-radius:10px;padding:16px">
-        <div class="users-form-grid">
-          <div class="form-group"><label class="form-label">آستانه دما — هشدار (°C)</label><input class="form-input" id="gsa-temp-warning" type="number" step="0.1" value="30"></div>
-          <div class="form-group"><label class="form-label">آستانه دما — بحرانی (°C)</label><input class="form-input" id="gsa-temp-critical" type="number" step="0.1" value="35"></div>
-          <div class="form-group"><label class="form-label">رطوبت بالا — هشدار (%)</label><input class="form-input" id="gsa-hum-high-warning" type="number" value="70"></div>
-          <div class="form-group"><label class="form-label">رطوبت بالا — بحرانی (%)</label><input class="form-input" id="gsa-hum-high-critical" type="number" value="80"></div>
-          <div class="form-group"><label class="form-label">رطوبت پایین — هشدار (%)</label><input class="form-input" id="gsa-hum-low-warning" type="number" value="20"></div>
-        </div>
-        <div class="users-form-grid" style="margin-top:12px">
-          <div class="form-group"><label class="form-label">فاصله ارسال (دقیقه)</label><input class="form-input" id="gsa-cooldown" type="number" min="1" value="30"><small class="users-field-note">حداقل فاصله بین دو ایمیل هشدار</small></div>
-          <div class="form-group"><label class="form-label">ساعت شروع بازه ارسال</label><input class="form-input" id="gsa-start-hour" type="number" min="0" max="23" value="0"></div>
-          <div class="form-group"><label class="form-label">ساعت پایان بازه ارسال</label><input class="form-input" id="gsa-end-hour" type="number" min="0" max="24" value="24"></div>
-        </div>
-        <div class="form-group" style="margin-top:16px"><label class="form-label">گیرندگان ایمیل (کاربران سیستم)</label><small class="users-field-note" style="display:block;margin-bottom:8px">کاربرانی که ایمیل آن‌ها در سیستم ثبت شده و می‌خواهند هشدار دریافت کنند.</small><div id="gsa-user-list" class="users-choice-grid" style="max-height:200px;overflow-y:auto"></div></div>
-        <div class="form-group" style="margin-top:12px"><label class="form-label">ایمیل‌های اضافی (غیر از کاربران سیستم)</label><small class="users-field-note" style="display:block;margin-bottom:8px">ایمیل‌هایی که در لیست کاربران نیستند. هر ایمیل در یک خط.</small><textarea class="form-input" id="gsa-extra-emails" rows="3" placeholder="example@gmail.com" style="resize:vertical;min-height:60px"></textarea></div>
-      </fieldset>
-    </div>
-    <div class="form-actions users-modal-actions">
-      <button class="btn btn-cyan" id="gsa-save-btn" onclick="saveGlobalSensorAlert()">ذخیره تطغیمات</button>
-      <button class="btn users-btn-cancel" onclick="closeGlobalSensorAlertModal()">انصراف</button>
-    </div>
-  </div>
-</div>
-
-<div id="toast"></div>
-
-<!-- System Settings Modal -->
-<div class="modal-overlay" id="system-settings-modal" style="display:none" onclick="if (event.target === this) closeSystemSettingsModal()">
-  <div class="users-modal" style="box-shadow:0 0 30px rgba(245,158,11,0.08),0 4px 20px rgba(0,0,0,0.4)">
-    <div class="users-modal-header" style="background:linear-gradient(135deg,rgba(245,158,11,0.18),rgba(180,120,10,0.10));border-bottom:2px solid rgba(245,158,11,0.35);border-radius:12px;padding:18px 20px;margin-bottom:18px">
-      <h2 style="margin:0 0 6px;color:#f59e0b;font-size:20px">⚙️ تنظیمات سیستم</h2>
-      <p style="color:#94a3b8;font-size:13px;margin:0">اطلاعات Google OAuth و SMTP، و انتخاب کپچای فرم‌های ورود، ثبت‌نام و تماس.</p>
-    </div>
-    <div class="users-modal-body">
-    <fieldset style="border:1px solid #334155;border-radius:8px;padding:16px;margin-bottom:16px">
-      <legend style="color:#60a5fa;font-weight:600;padding:0 8px">Google OAuth</legend>
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">Client ID</label>
-      <input type="text" id="ss-google-client-id" class="form-input" style="width:100%;margin-bottom:10px;font-size:12px">
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">Client Secret</label>
-      <input type="password" id="ss-google-client-secret" class="form-input" style="width:100%;font-size:12px">
     </fieldset>
-    <fieldset style="border:1px solid #334155;border-radius:8px;padding:16px;margin-bottom:16px">
-      <legend style="color:#60a5fa;font-weight:600;padding:0 8px">SMTP</legend>
-      <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-bottom:10px">
-        <div><label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">SMTP Server</label>
-        <input type="text" id="ss-mail-server" class="form-input" style="width:100%;font-size:12px"></div>
-        <div><label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">Port</label>
-        <input type="number" id="ss-mail-port" class="form-input" style="width:100%;font-size:12px"></div>
+  {% call ui.modal_end('انصراف', 'closeUserAddModal') %}
+    <button class="ui-btn ui-btn--success" id="create-user-btn" type="button" onclick="createUser(event)">ثبت و ارسال ایمیل</button>
+  {% endcall %}
+
+  {# ── User access ────────────────────────────────────────────────── #}
+  {{ ui.modal_start('user-access-modal', 'تنظیم دسترسی کاربر', 'هر گزینه‌ای که انتخاب شود به‌صورت محدودکننده اعمال می‌شود. اگر چیزی انتخاب نشود، همه مجاز هستند.', 'ui-modal--lg', '🔒', close_hook='closeUserAccessModal') }}
+    <fieldset id="access-fields" class="ui-fieldset">
+      <div class="ui-field">
+        <label class="ui-label" for="access-user-label">کاربر</label>
+        <input class="ui-input" id="access-user-label" type="text" disabled>
       </div>
-      <label style="display:flex;align-items:center;gap:8px;color:#94a3b8;font-size:12px;margin-bottom:10px;cursor:pointer">
-        <input type="checkbox" id="ss-mail-use-tls" checked> استفاده از TLS
-      </label>
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">نام کاربری (ایمیل)</label>
-      <input type="email" id="ss-mail-username" class="form-input" style="width:100%;margin-bottom:10px;font-size:12px">
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">رمز عبور / App Password</label>
-      <input type="password" id="ss-mail-password" class="form-input" style="width:100%;font-size:12px">
+      <div class="ui-field">
+        <div class="ui-row ui-row--between">
+          <label class="ui-label">دفاتر مجاز</label>
+          <span class="ui-text-xs">انتخاب چندگانه</span>
+        </div>
+        <div class="ui-choice-grid" id="access-offices"></div>
+      </div>
+      <div class="ui-field">
+        <div class="ui-row ui-row--between">
+          <label class="ui-label">ماژول‌های مجاز</label>
+          <span class="ui-text-xs">انتخاب چندگانه</span>
+        </div>
+        <div class="ui-choice-grid" id="access-modules"></div>
+      </div>
     </fieldset>
-    <fieldset style="border:1px solid #334155;border-radius:8px;padding:16px;margin-bottom:16px">
-      <legend style="color:#60a5fa;font-weight:600;padding:0 8px">کپچا (ورود، ثبت‌نام، فرم تماس)</legend>
-      <div id="ss-captcha-env-warning" role="alert" style="display:none;color:#f87171;font-size:12px;margin-bottom:10px">
+  {% call ui.modal_end('انصراف', 'closeUserAccessModal') %}
+    <button class="ui-btn ui-btn--primary" id="save-access-btn" type="button" onclick="saveAccess(event)">ذخیره دسترسی</button>
+  {% endcall %}
+
+  {# ── Global sensor alert ────────────────────────────────────────── #}
+  {{ ui.modal_start('global-sensor-alert-modal', 'تنظیمات هشدار سنسور', 'هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل هشدار به گیرندگان انتخاب‌شده ارسال می‌شود.', 'ui-modal--lg', '🌡️', close_hook='closeGlobalSensorAlertModal') }}
+    <label class="ui-choice">
+      <input type="checkbox" id="gsa-enabled">
+      <span class="ui-choice__copy">
+        <strong>فعال‌سازی هشدار سنسور</strong>
+        <small>با فعال شدن، ایمیل هشدار به گیرندگان ارسال می‌شود.</small>
+      </span>
+    </label>
+
+    <fieldset id="gsa-fields" class="ui-fieldset">
+      <div class="ui-form-grid ui-form-grid--2">
+        <div class="ui-field"><label class="ui-label" for="gsa-temp-warning">آستانه دما — هشدار (°C)</label><input class="ui-input ui-ltr" id="gsa-temp-warning" type="number" step="0.1" value="30"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-temp-critical">آستانه دما — بحرانی (°C)</label><input class="ui-input ui-ltr" id="gsa-temp-critical" type="number" step="0.1" value="35"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-hum-high-warning">رطوبت بالا — هشدار (%)</label><input class="ui-input ui-ltr" id="gsa-hum-high-warning" type="number" value="70"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-hum-high-critical">رطوبت بالا — بحرانی (%)</label><input class="ui-input ui-ltr" id="gsa-hum-high-critical" type="number" value="80"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-hum-low-warning">رطوبت پایین — هشدار (%)</label><input class="ui-input ui-ltr" id="gsa-hum-low-warning" type="number" value="20"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-cooldown">فاصله ارسال (دقیقه)</label><input class="ui-input ui-ltr" id="gsa-cooldown" type="number" min="1" value="30"><span class="ui-hint">حداقل فاصله بین دو ایمیل هشدار</span></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-start-hour">ساعت شروع بازه ارسال</label><input class="ui-input ui-ltr" id="gsa-start-hour" type="number" min="0" max="23" value="0"></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-end-hour">ساعت پایان بازه ارسال</label><input class="ui-input ui-ltr" id="gsa-end-hour" type="number" min="0" max="24" value="24"></div>
+      </div>
+
+      <div class="ui-field">
+        <label class="ui-label">گیرندگان ایمیل (کاربران سیستم)</label>
+        <span class="ui-hint">کاربرانی که ایمیل آن‌ها در سیستم ثبت شده و می‌خواهند هشدار دریافت کنند.</span>
+        <div id="gsa-user-list" class="ui-choice-grid ui-checklist"></div>
+      </div>
+
+      <div class="ui-field">
+        <label class="ui-label" for="gsa-extra-emails">ایمیل‌های اضافی (غیر از کاربران سیستم)</label>
+        <span class="ui-hint">ایمیل‌هایی که در لیست کاربران نیستند. هر ایمیل در یک خط.</span>
+        <textarea class="ui-textarea ui-ltr" id="gsa-extra-emails" rows="3" placeholder="example@gmail.com"></textarea>
+      </div>
+    </fieldset>
+  {% call ui.modal_end('انصراف', 'closeGlobalSensorAlertModal') %}
+    <button class="ui-btn ui-btn--primary" id="gsa-save-btn" type="button" onclick="saveGlobalSensorAlert()">ذخیره تنظیمات</button>
+  {% endcall %}
+
+  {# ── System settings ────────────────────────────────────────────── #}
+  {{ ui.modal_start('system-settings-modal', 'تنظیمات سیستم', 'اطلاعات Google OAuth و SMTP، و انتخاب کپچای فرم‌های ورود، ثبت‌نام و تماس.', 'ui-modal--lg', '⚙️', close_hook='closeSystemSettingsModal') }}
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">Google OAuth</legend>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-google-client-id">Client ID</label>
+        <input type="text" id="ss-google-client-id" class="ui-input ui-ltr">
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-google-client-secret">Client Secret</label>
+        <input type="password" id="ss-google-client-secret" class="ui-input ui-ltr">
+      </div>
+    </fieldset>
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">SMTP</legend>
+      <div class="ui-form-grid ui-form-grid--2">
+        <div class="ui-field">
+          <label class="ui-label" for="ss-mail-server">SMTP Server</label>
+          <input type="text" id="ss-mail-server" class="ui-input ui-ltr">
+        </div>
+        <div class="ui-field">
+          <label class="ui-label" for="ss-mail-port">Port</label>
+          <input type="number" id="ss-mail-port" class="ui-input ui-ltr">
+        </div>
+      </div>
+      <label class="ui-check"><input type="checkbox" id="ss-mail-use-tls" checked> استفاده از TLS</label>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-mail-username">نام کاربری (ایمیل)</label>
+        <input type="email" id="ss-mail-username" class="ui-input ui-ltr">
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-mail-password">رمز عبور / App Password</label>
+        <input type="password" id="ss-mail-password" class="ui-input ui-ltr">
+      </div>
+    </fieldset>
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">کپچا (ورود، ثبت‌نام، فرم تماس)</legend>
+      <div id="ss-captcha-env-warning" class="ui-alert ui-alert--danger" role="alert" style="display:none">
         سوئیچ اضطراری CAPTCHA_ENABLED=false روی سرور فعال است؛ کپچا برای همه فرم‌ها خاموش است، صرف‌نظر از این تنظیم.
       </div>
-      <div id="ss-altcha-env-warning" role="alert" style="display:none;color:#f87171;font-size:12px;margin-bottom:10px">
+      <div id="ss-altcha-env-warning" class="ui-alert ui-alert--danger" role="alert" style="display:none">
         سوئیچ ALTCHA_ENABLED=false روی سرور فعال است؛ ALTCHA خاموش است و reCAPTCHA تحت تأثیر نیست.
       </div>
-      <div id="ss-altcha-secret-warning" role="alert" style="display:none;color:#f87171;font-size:12px;margin-bottom:10px">
+      <div id="ss-altcha-secret-warning" class="ui-alert ui-alert--danger" role="alert" style="display:none">
         ALTCHA_HMAC_SECRET روی سرور تنظیم نشده است. تا تنظیم شدن کلید، کپچا برای همه فرم‌ها خاموش است (Fail-Open) و خطا در لاگ ثبت می‌شود.
       </div>
-      <label style="display:flex;align-items:center;gap:8px;color:#e2e8f0;font-size:12px;margin-bottom:8px;cursor:pointer">
-        <input type="radio" name="ss-captcha-provider" value="altcha"> ALTCHA (خودمیزبان و پیش‌فرض؛ بدون ارتباط با سرور خارجی)
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;color:#e2e8f0;font-size:12px;margin-bottom:8px;cursor:pointer">
-        <input type="radio" name="ss-captcha-provider" value="recaptcha"> Google reCAPTCHA (نیاز به دسترسی به گوگل)
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;color:#e2e8f0;font-size:12px;margin-bottom:12px;cursor:pointer">
-        <input type="radio" name="ss-captcha-provider" value="none"> غیرفعال (فرم‌ها بدون کپچا)
-      </label>
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">reCAPTCHA Site Key</label>
-      <input type="text" id="ss-recaptcha-site-key" class="form-input" style="width:100%;margin-bottom:10px;font-size:12px">
-      <label style="display:block;color:#94a3b8;font-size:12px;margin-bottom:4px">reCAPTCHA Secret Key</label>
-      <input type="password" id="ss-recaptcha-secret-key" class="form-input" style="width:100%;margin-bottom:12px;font-size:12px">
-      <button class="btn btn-red" type="button" onclick="disableAllCaptcha()">⛔ غیرفعال کردن هر دو کپچا</button>
+      <label class="ui-check"><input type="radio" name="ss-captcha-provider" value="altcha"> ALTCHA (خودمیزبان و پیش‌فرض؛ بدون ارتباط با سرور خارجی)</label>
+      <label class="ui-check"><input type="radio" name="ss-captcha-provider" value="recaptcha"> Google reCAPTCHA (نیاز به دسترسی به گوگل)</label>
+      <label class="ui-check"><input type="radio" name="ss-captcha-provider" value="none"> غیرفعال (فرم‌ها بدون کپچا)</label>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-recaptcha-site-key">reCAPTCHA Site Key</label>
+        <input type="text" id="ss-recaptcha-site-key" class="ui-input ui-ltr">
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-recaptcha-secret-key">reCAPTCHA Secret Key</label>
+        <input type="password" id="ss-recaptcha-secret-key" class="ui-input ui-ltr">
+      </div>
+      <div class="ui-row">
+        <button class="ui-btn ui-btn--danger" type="button" onclick="disableAllCaptcha()">⛔ غیرفعال کردن هر دو کپچا</button>
+      </div>
     </fieldset>
-        </div>
-    <div class="form-actions users-modal-actions">
-      <button class="btn btn-green" onclick="saveSystemSettings()">💾 ذخیره تنظیمات</button>
-      <button class="btn btn-blue" onclick="testSystemEmail()">✉️ تست ایمیل</button>
-      <button class="btn btn-gray" onclick="closeSystemSettingsModal()">انصراف</button>
-    </div>
-  </div>
-</div>
+  {% call ui.modal_end('انصراف', 'closeSystemSettingsModal') %}
+    <button class="ui-btn ui-btn--success" type="button" onclick="saveSystemSettings()">💾 ذخیره تنظیمات</button>
+    <button class="ui-btn ui-btn--primary" type="button" onclick="testSystemEmail()">✉️ تست ایمیل</button>
+  {% endcall %}
 
+  <div id="toast"></div>
+{{ ui.page_end() }}
+{% endblock %}
+
+{% block scripts %}
 <script>
 window.currentUserId = {{ current_user.id | default('null') | tojson }};
 let OFFICE_OPTIONS = {{ office_options | default([]) | tojson }};
@@ -330,7 +294,6 @@ let accessUserId = null;
 function openAccessHelpModal() {
   document.getElementById('access-help-modal').style.display = 'flex';
 }
-
 function closeAccessHelpModal() {
   document.getElementById('access-help-modal').style.display = 'none';
 }
@@ -347,10 +310,6 @@ if (typeof window.toast !== 'function') {
   };
 }
 
-// ✅ Fix ReferenceError in the system settings panel: call the showToast(...) module code
-// but only window.toast was defined. Adapter under the same name on the same
-// global toast sets the page and maps the text type to the correct CSS class (s/e/w).
-// does — exactly the same style as the dashboard toast (the #toast element on this page).
 function showToast(message, type) {
   const clsMap = { success: 's', error: 'e', warning: 'w', warn: 'w', info: '' };
   toast(message, clsMap[type] || type || '');
@@ -366,6 +325,7 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+/** One builder for every checkbox-option grid (component: ui-choice). */
 function buildChoiceGrid(containerId, options, groupName) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -374,9 +334,9 @@ function buildChoiceGrid(containerId, options, groupName) {
     const label = typeof option === 'string' ? option : option.name;
     const description = typeof option === 'string' ? '' : option.description;
     return `
-    <label class="users-choice-item">
-      <input type="checkbox" name="${groupName}" value="${escapeHtml(value)}">
-      <span class="users-choice-copy">
+    <label class="ui-choice">
+      <input type="checkbox" name="${escapeHtml(groupName)}" value="${escapeHtml(value)}">
+      <span class="ui-choice__copy">
         <strong>${escapeHtml(label)}</strong>
         ${description ? `<small>${escapeHtml(description)}</small>` : ''}
       </span>
@@ -428,7 +388,8 @@ function setUsersStatus(message, type = '') {
   const el = document.getElementById('users-status');
   if (!el) return;
   el.textContent = message || '';
-  el.className = `users-status ${type}`.trim();
+  const tone = type === 'success' ? 'is-success' : type === 'error' ? 'is-error' : type === 'warning' ? 'is-warn' : '';
+  el.className = ('ui-status ' + tone).trim();
 }
 
 function setFieldError(fieldId, message) {
@@ -493,18 +454,14 @@ function validateAddUserForm({ silent = false } = {}) {
 function setButtonLoading(button, isLoading, loadingText = 'در حال ذخیره...') {
   if (!button) return;
   if (isLoading) {
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.innerHTML;
-    }
+    if (!button.dataset.originalText) button.dataset.originalText = button.innerHTML;
     button.disabled = true;
-    button.classList.add('users-btn-loading');
+    button.classList.add('is-loading');
     button.innerHTML = loadingText;
   } else {
     button.disabled = false;
-    button.classList.remove('users-btn-loading');
-    if (button.dataset.originalText) {
-      button.innerHTML = button.dataset.originalText;
-    }
+    button.classList.remove('is-loading');
+    if (button.dataset.originalText) button.innerHTML = button.dataset.originalText;
   }
 }
 
@@ -512,9 +469,9 @@ function markButtonSuccess(button, text = 'ذخیره شد ✓') {
   if (!button) return;
   const originalText = button.dataset.originalText || button.innerHTML;
   button.innerHTML = text;
-  button.classList.add('users-btn-success');
+  button.classList.add('is-success');
   setTimeout(() => {
-    button.classList.remove('users-btn-success');
+    button.classList.remove('is-success');
     button.innerHTML = originalText;
   }, 1200);
 }
@@ -538,9 +495,7 @@ async function requestJson(url, options = {}) {
     data = {};
   }
 
-  if (!response.ok) {
-    throw new Error(data.error || 'خطا در ارتباط با سرور');
-  }
+  if (!response.ok) throw new Error(data.error || 'خطا در ارتباط با سرور');
   return data;
 }
 
@@ -599,51 +554,49 @@ function accessSummary(values, emptyLabel, options = []) {
 
 function createUsersRow(user) {
   return `
-    <tr class="users-row">
+    <tr>
       <td data-label="نام کاربری">
-        <div class="users-cell-stack">
-          <strong class="users-primary-text">${escapeHtml(user.username)}</strong>
-          <span class="users-secondary-text">شناسه: ${escapeHtml(user.id)}</span>
+        <div class="ui-cell">
+          <strong class="ui-cell__main">${escapeHtml(user.username)}</strong>
+          <span class="ui-cell__sub ui-mono">شناسه: ${escapeHtml(user.id)}</span>
         </div>
       </td>
       <td data-label="ایمیل">
-        <div class="users-cell-stack">
-          <span class="users-primary-text">${escapeHtml(user.email)}</span>
-          <span class="users-secondary-text">${user.last_login_at ? `آخرین ورود: ${escapeHtml(user.last_login_at.replace('T', ' ').slice(0, 16))}` : 'بدون ورود'}</span>
+        <div class="ui-cell">
+          <span class="ui-cell__main">${escapeHtml(user.email)}</span>
+          <span class="ui-cell__sub">${user.last_login_at ? `آخرین ورود: ${escapeHtml(user.last_login_at.replace('T', ' ').slice(0, 16))}` : 'بدون ورود'}</span>
         </div>
       </td>
       <td data-label="نقش">
-        <div class="users-role-wrap">
-          <select class="form-input user-role-select" data-user-id="${user.id}" data-initial-role="${user.role}">
-            <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>admin</option>
-            <option value="manager" ${user.role === 'manager' ? 'selected' : ''}>manager</option>
-            <option value="viewer" ${user.role === 'viewer' ? 'selected' : ''}>viewer</option>
-          </select>
-        </div>
+        <select class="ui-select ui-ltr user-role-select" data-user-id="${user.id}" data-initial-role="${user.role}">
+          <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>admin</option>
+          <option value="manager" ${user.role === 'manager' ? 'selected' : ''}>manager</option>
+          <option value="viewer" ${user.role === 'viewer' ? 'selected' : ''}>viewer</option>
+        </select>
       </td>
       <td data-label="تأیید">
-        <button class="btn ${user.is_verified ? 'btn-green' : 'btn-orange'} users-verify-btn" onclick="toggleVerify(event, ${user.id}, ${user.is_verified ? 'false' : 'true'})">
+        <button class="ui-btn ${user.is_verified ? 'ui-btn--success' : 'ui-btn--warn'} ui-btn--sm users-verify-btn" onclick="toggleVerify(event, ${user.id}, ${user.is_verified ? 'false' : 'true'})">
           ${user.is_verified ? 'Verified' : 'Pending'}
         </button>
       </td>
       <td data-label="دسترسی">
-        <div class="users-access-summary">
+        <div class="ui-cell ui-text-xs">
           ${user.role === 'admin'
-            ? '<div class="users-full-access">دسترسی کامل</div>'
-            : `<div><strong>دفاتر:</strong> ${accessSummary(user.allowed_offices, 'همه', OFFICE_OPTIONS)}</div>
-               <div><strong>ماژول‌ها:</strong> ${accessSummary(user.allowed_modules, 'همه', MODULE_OPTIONS)}</div>`}
+            ? '<span class="ui-badge ui-badge--danger">دسترسی کامل</span>'
+            : `<span><strong>دفاتر:</strong> ${accessSummary(user.allowed_offices, 'همه', OFFICE_OPTIONS)}</span>
+               <span><strong>ماژول‌ها:</strong> ${accessSummary(user.allowed_modules, 'همه', MODULE_OPTIONS)}</span>`}
         </div>
       </td>
       <td data-label="عملیات">
-        <div class="users-row-actions">
+        <div class="ui-actions ui-actions--tight">
           ${String(user.id) === String(window.currentUserId)
-            ? '<span class="users-self-access-note">حساب جاری</span>'
-            : `<button class="btn btn-cyan users-action-btn users-save-role-btn" data-user-id="${user.id}" onclick="saveRole(event, ${user.id})" disabled>ذخیره نقش</button>`}
+            ? '<span class="ui-badge ui-badge--info">حساب جاری</span>'
+            : `<button class="ui-btn ui-btn--sm users-save-role-btn" data-user-id="${user.id}" onclick="saveRole(event, ${user.id})" disabled>ذخیره نقش</button>`}
           ${String(user.id) === String(window.currentUserId) ? '' : user.role === 'admin'
-            ? '<span class="users-full-access-badge">دسترسی کامل</span>'
-            : `<button class="btn btn-green users-action-btn" onclick="openUserAccessModal(${user.id})">تنظیم دسترسی</button>`}
-          <button class="btn btn-yellow users-action-btn" onclick="resetPassword(event, ${user.id}, '${escapeHtml(user.username)}')">📧 بازیابی رمزعبور</button>
-          <button class="btn btn-red users-action-btn" onclick="deleteUser(event, ${user.id}, '${escapeHtml(user.username)}')">Delete</button>
+            ? '<span class="ui-badge ui-badge--danger">دسترسی کامل</span>'
+            : `<button class="ui-btn ui-btn--success ui-btn--sm" onclick="openUserAccessModal(${user.id})">تنظیم دسترسی</button>`}
+          <button class="ui-btn ui-btn--warn ui-btn--sm" onclick="resetPassword(event, ${user.id}, '${escapeHtml(user.username)}')">📧 بازیابی رمز</button>
+          <button class="ui-btn ui-btn--danger ui-btn--sm" onclick="deleteUser(event, ${user.id}, '${escapeHtml(user.username)}')">Delete</button>
         </div>
       </td>
     </tr>
@@ -658,7 +611,7 @@ function bindRoleSelects() {
       const changed = select.value !== select.dataset.initialRole;
       if (saveBtn) {
         saveBtn.disabled = !changed;
-        saveBtn.classList.toggle('users-btn-attention', changed);
+        saveBtn.classList.toggle('is-attention', changed);
       }
     };
     select.addEventListener('change', syncState);
@@ -669,24 +622,19 @@ function bindRoleSelects() {
 async function loadUsers({ silent = false } = {}) {
   const tbody = document.getElementById('users-tbody');
   if (!silent) setUsersStatus('در حال دریافت کاربران...');
-  tbody.innerHTML = `
-    <tr>
-      <td colspan="6" class="users-empty-cell">
-        <div class="loading-spinner">در حال دریافت کاربران...</div>
-      </td>
-    </tr>`;
+  tbody.innerHTML = `<tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت کاربران...</span></td></tr>`;
 
   try {
     const data = await requestJson('/api/users');
     usersCache = data.users || [];
     tbody.innerHTML = usersCache.length
       ? usersCache.map(createUsersRow).join('')
-      : `<tr><td colspan="6" class="users-empty-cell">کاربری یافت نشد.</td></tr>`;
+      : `<tr><td colspan="6" class="ui-table__empty">کاربری یافت نشد.</td></tr>`;
     bindRoleSelects();
     setUsersStatus(`${data.total} کاربر بارگذاری شد`, 'success');
   } catch (err) {
     setUsersStatus(err.message, 'error');
-    tbody.innerHTML = `<tr><td colspan="6" class="users-empty-cell users-error-text">${escapeHtml(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="ui-table__empty">${escapeHtml(err.message)}</td></tr>`;
     if (!silent) toast(err.message, 'e');
   }
 }
@@ -698,10 +646,7 @@ async function createUser(event) {
 
   setButtonLoading(button, true, 'در حال ایجاد کاربر...');
   try {
-    const data = await requestJson('/api/users', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    const data = await requestJson('/api/users', { method: 'POST', body: JSON.stringify(payload) });
     closeUserAddModal();
     await loadUsers({ silent: true });
     toast(data.user?.email_sent ? 'کاربر ساخته شد و ایمیل تنظیم رمز ارسال شد.' : 'کاربر ساخته شد، اما ارسال ایمیل ناموفق بود.', data.user?.email_sent ? 's' : 'w');
@@ -721,10 +666,7 @@ async function saveRole(event, userId) {
 
   setButtonLoading(button, true, 'در حال ذخیره...');
   try {
-    await requestJson(`/api/users/${userId}/role`, {
-      method: 'POST',
-      body: JSON.stringify({ role }),
-    });
+    await requestJson(`/api/users/${userId}/role`, { method: 'POST', body: JSON.stringify({ role }) });
     markButtonSuccess(button);
     toast('نقش کاربر با موفقیت به‌روزرسانی شد.', 's');
     setUsersStatus('نقش کاربر ذخیره شد.', 'success');
@@ -740,10 +682,7 @@ async function toggleVerify(event, userId, isVerified) {
   const button = event?.currentTarget;
   setButtonLoading(button, true, 'در حال ثبت...');
   try {
-    await requestJson(`/api/users/${userId}/verify`, {
-      method: 'POST',
-      body: JSON.stringify({ is_verified: isVerified }),
-    });
+    await requestJson(`/api/users/${userId}/verify`, { method: 'POST', body: JSON.stringify({ is_verified: isVerified }) });
     toast('وضعیت تأیید کاربر به‌روزرسانی شد.', 's');
     setUsersStatus('وضعیت تأیید با موفقیت ذخیره شد.', 'success');
     await loadUsers({ silent: true });
@@ -776,13 +715,10 @@ async function resetPassword(event, userId, username) {
   const button = event?.currentTarget;
   setButtonLoading(button, true, 'در حال ارسال ایمیل...');
   try {
-    const data = await requestJson(`/api/users/${userId}/reset-password`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
+    const data = await requestJson(`/api/users/${userId}/reset-password`, { method: 'POST', body: JSON.stringify({}) });
     const msg = data.email_sent !== false
       ? `لینک بازنشانی رمزعبور به ایمیل «${username}» ارسال شد.`
-      : `لینک ایجاد شد اما ارسال ایمیل ناموفق بود.`;
+      : 'لینک ایجاد شد اما ارسال ایمیل ناموفق بود.';
     toast(msg, data.email_sent !== false ? 's' : 'w');
     setUsersStatus(msg, data.email_sent !== false ? 'success' : 'error');
   } catch (err) {
@@ -803,10 +739,7 @@ async function saveAccess(event) {
 
   setButtonLoading(button, true, 'در حال ذخیره...');
   try {
-    await requestJson(`/api/users/${accessUserId}/access`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    await requestJson(`/api/users/${accessUserId}/access`, { method: 'POST', body: JSON.stringify(payload) });
     closeUserAccessModal();
     toast('دسترسی‌های کاربر ذخیره شد.', 's');
     setUsersStatus('دسترسی کاربر با موفقیت ذخیره شد.', 'success');
@@ -840,23 +773,26 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-
-
 /* Global Sensor Alert */
 function updateGsaFieldsState() {
-  var e = document.getElementById('gsa-enabled');
-  var f = document.getElementById('gsa-fields');
-  if (f) { f.style.opacity = e.checked ? '1' : '0.5'; f.style.pointerEvents = e.checked ? 'auto' : 'none'; }
+  const enabled = document.getElementById('gsa-enabled');
+  const fields = document.getElementById('gsa-fields');
+  if (fields) {
+    fields.style.opacity = enabled.checked ? '1' : '0.5';
+    fields.style.pointerEvents = enabled.checked ? 'auto' : 'none';
+  }
 }
 
 async function openGlobalSensorAlertModal() {
-  var ul = document.getElementById('gsa-user-list');
-  if (!usersCache.length) try { await loadUsers({silent:true}); } catch(e) {}
-  ul.innerHTML = usersCache.map(function(u) {
-    return '<label class="users-choice-item"><input type="checkbox" name="gsa_users" value="' + u.id + '"><span class="users-choice-copy"><strong>' + escapeHtml(u.username) + '</strong><small>' + escapeHtml(u.email) + '</small></span></label>';
-  }).join('');
+  const list = document.getElementById('gsa-user-list');
+  if (!usersCache.length) try { await loadUsers({ silent: true }); } catch (e) {}
+  list.innerHTML = usersCache.map(user => `
+    <label class="ui-choice">
+      <input type="checkbox" name="gsa_users" value="${user.id}">
+      <span class="ui-choice__copy"><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.email)}</small></span>
+    </label>`).join('');
   try {
-    var cfg = await requestJson('/api/sensor-alert');
+    const cfg = await requestJson('/api/sensor-alert');
     document.getElementById('gsa-enabled').checked = !!cfg.enabled;
     document.getElementById('gsa-temp-warning').value = cfg.temp_warning != null ? cfg.temp_warning : 30;
     document.getElementById('gsa-temp-critical').value = cfg.temp_critical != null ? cfg.temp_critical : 35;
@@ -866,11 +802,11 @@ async function openGlobalSensorAlertModal() {
     document.getElementById('gsa-cooldown').value = cfg.cooldown_minutes != null ? cfg.cooldown_minutes : 30;
     document.getElementById('gsa-start-hour').value = cfg.start_hour != null ? cfg.start_hour : 0;
     document.getElementById('gsa-end-hour').value = cfg.end_hour != null ? cfg.end_hour : 24;
-    var ids = new Set((cfg.user_ids || []).map(String));
-    ul.querySelectorAll('input[type="checkbox"]').forEach(function(cb) { cb.checked = ids.has(String(cb.value)); });
-    var extra = (cfg.recipient_emails || []).filter(function(e) { return !usersCache.some(function(u) { return u.email === e; }); });
+    const ids = new Set((cfg.user_ids || []).map(String));
+    list.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = ids.has(String(cb.value)); });
+    const extra = (cfg.recipient_emails || []).filter(email => !usersCache.some(user => user.email === email));
     document.getElementById('gsa-extra-emails').value = extra.join('\n');
-  } catch(err) { toast(err.message, 'e'); }
+  } catch (err) { toast(err.message, 'e'); }
   updateGsaFieldsState();
   document.getElementById('global-sensor-alert-modal').style.display = 'flex';
 }
@@ -880,113 +816,112 @@ function closeGlobalSensorAlertModal() {
 }
 
 async function saveGlobalSensorAlert() {
-  var btn = document.getElementById('gsa-save-btn');
-  var uids = getChoiceValues('gsa-user-list');
-  var uemails = usersCache.filter(function(u) { return uids.includes(String(u.id)) && u.email; }).map(function(u) { return u.email; });
-  var raw = document.getElementById('gsa-extra-emails').value || '';
-  var extra = raw.split(/[\r\n,;]+/).map(function(s){return s.trim();}).filter(function(s){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);});
-  var all = Array.from(new Set(uemails.concat(extra)));
-  var p = {
+  const btn = document.getElementById('gsa-save-btn');
+  const uids = getChoiceValues('gsa-user-list');
+  const uemails = usersCache.filter(user => uids.includes(String(user.id)) && user.email).map(user => user.email);
+  const raw = document.getElementById('gsa-extra-emails').value || '';
+  const extra = raw.split(/[\r\n,;]+/).map(s => s.trim()).filter(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+  const all = Array.from(new Set(uemails.concat(extra)));
+  const payload = {
     enabled: document.getElementById('gsa-enabled').checked,
     user_ids: uids.map(Number), recipient_emails: all,
-    temp_warning: parseFloat(document.getElementById('gsa-temp-warning').value)||30,
-    temp_critical: parseFloat(document.getElementById('gsa-temp-critical').value)||35,
-    hum_warning_high: parseFloat(document.getElementById('gsa-hum-high-warning').value)||70,
-    hum_critical_high: parseFloat(document.getElementById('gsa-hum-high-critical').value)||80,
-    hum_warning_low: parseFloat(document.getElementById('gsa-hum-low-warning').value)||20,
-    cooldown_minutes: parseInt(document.getElementById('gsa-cooldown').value)||30,
-    start_hour: parseInt(document.getElementById('gsa-start-hour').value)||0,
-    end_hour: parseInt(document.getElementById('gsa-end-hour').value)||24
+    temp_warning: parseFloat(document.getElementById('gsa-temp-warning').value) || 30,
+    temp_critical: parseFloat(document.getElementById('gsa-temp-critical').value) || 35,
+    hum_warning_high: parseFloat(document.getElementById('gsa-hum-high-warning').value) || 70,
+    hum_critical_high: parseFloat(document.getElementById('gsa-hum-high-critical').value) || 80,
+    hum_warning_low: parseFloat(document.getElementById('gsa-hum-low-warning').value) || 20,
+    cooldown_minutes: parseInt(document.getElementById('gsa-cooldown').value) || 30,
+    start_hour: parseInt(document.getElementById('gsa-start-hour').value) || 0,
+    end_hour: parseInt(document.getElementById('gsa-end-hour').value) || 24,
   };
   setButtonLoading(btn, true);
   try {
-    await requestJson('/api/sensor-alert', {method:'POST', body:JSON.stringify(p)});
-    toast('تطغیمات هشدار ذخیره شد.', 's');
+    await requestJson('/api/sensor-alert', { method: 'POST', body: JSON.stringify(payload) });
+    toast('تنظیمات هشدار ذخیره شد.', 's');
     closeGlobalSensorAlertModal();
-  } catch(err) { toast(err.message, 'e'); }
+  } catch (err) { toast(err.message, 'e'); }
   finally { setButtonLoading(btn, false); }
 }
 document.getElementById('gsa-enabled')?.addEventListener('change', updateGsaFieldsState);
 
 async function openSystemSettingsModal() {
-  document.getElementById("system-settings-modal").style.display = "flex";
+  document.getElementById('system-settings-modal').style.display = 'flex';
   try {
-    const r = await apiFetch("/api/system-settings");
+    const r = await apiFetch('/api/system-settings');
     const d = await r.json();
     if (d.settings) {
-      document.getElementById("ss-google-client-id").value = d.settings.GOOGLE_CLIENT_ID || "";
-      document.getElementById("ss-google-client-secret").value = d.settings.GOOGLE_CLIENT_SECRET || "";
-      document.getElementById("ss-mail-server").value = d.settings.MAIL_SERVER || "";
-      document.getElementById("ss-mail-port").value = d.settings.MAIL_PORT || 587;
-      document.getElementById("ss-mail-use-tls").checked = d.settings.MAIL_USE_TLS !== false && d.settings.MAIL_USE_TLS !== "false";
-      document.getElementById("ss-mail-username").value = d.settings.MAIL_USERNAME || "";
-      document.getElementById("ss-mail-password").value = d.settings.MAIL_PASSWORD || "";
-      const provider = d.settings.CAPTCHA_PROVIDER || "altcha";
+      document.getElementById('ss-google-client-id').value = d.settings.GOOGLE_CLIENT_ID || '';
+      document.getElementById('ss-google-client-secret').value = d.settings.GOOGLE_CLIENT_SECRET || '';
+      document.getElementById('ss-mail-server').value = d.settings.MAIL_SERVER || '';
+      document.getElementById('ss-mail-port').value = d.settings.MAIL_PORT || 587;
+      document.getElementById('ss-mail-use-tls').checked = d.settings.MAIL_USE_TLS !== false && d.settings.MAIL_USE_TLS !== 'false';
+      document.getElementById('ss-mail-username').value = d.settings.MAIL_USERNAME || '';
+      document.getElementById('ss-mail-password').value = d.settings.MAIL_PASSWORD || '';
+      const provider = d.settings.CAPTCHA_PROVIDER || 'altcha';
       const radio = document.querySelector('input[name="ss-captcha-provider"][value="' + provider + '"]');
-      if (radio) { radio.checked = true; }
-      document.getElementById("ss-recaptcha-site-key").value = d.settings.RECAPTCHA_SITE_KEY || "";
-      document.getElementById("ss-recaptcha-secret-key").value = d.settings.RECAPTCHA_SECRET_KEY || "";
-      document.getElementById("ss-captcha-env-warning").style.display = d.captcha_env_disabled ? "block" : "none";
-      document.getElementById("ss-altcha-env-warning").style.display = d.altcha_env_disabled ? "block" : "none";
-      document.getElementById("ss-altcha-secret-warning").style.display = d.altcha_secret_missing ? "block" : "none";
+      if (radio) radio.checked = true;
+      document.getElementById('ss-recaptcha-site-key').value = d.settings.RECAPTCHA_SITE_KEY || '';
+      document.getElementById('ss-recaptcha-secret-key').value = d.settings.RECAPTCHA_SECRET_KEY || '';
+      document.getElementById('ss-captcha-env-warning').style.display = d.captcha_env_disabled ? 'flex' : 'none';
+      document.getElementById('ss-altcha-env-warning').style.display = d.altcha_env_disabled ? 'flex' : 'none';
+      document.getElementById('ss-altcha-secret-warning').style.display = d.altcha_secret_missing ? 'flex' : 'none';
     }
-  } catch(e) { showToast("خطا در بارگذاری تنظیمات: " + e.message, "error"); }
+  } catch (e) { showToast('خطا در بارگذاری تنظیمات: ' + e.message, 'error'); }
 }
 
 function closeSystemSettingsModal() {
-  document.getElementById("system-settings-modal").style.display = "none";
+  document.getElementById('system-settings-modal').style.display = 'none';
 }
 
 async function saveSystemSettings() {
   const data = {
-    GOOGLE_CLIENT_ID: document.getElementById("ss-google-client-id").value,
-    GOOGLE_CLIENT_SECRET: document.getElementById("ss-google-client-secret").value,
-    MAIL_SERVER: document.getElementById("ss-mail-server").value,
-    MAIL_PORT: parseInt(document.getElementById("ss-mail-port").value) || 587,
-    MAIL_USE_TLS: document.getElementById("ss-mail-use-tls").checked,
-    MAIL_USERNAME: document.getElementById("ss-mail-username").value,
-    MAIL_PASSWORD: document.getElementById("ss-mail-password").value,
-    CAPTCHA_PROVIDER: (document.querySelector('input[name="ss-captcha-provider"]:checked') || {}).value || "altcha",
-    RECAPTCHA_SITE_KEY: document.getElementById("ss-recaptcha-site-key").value.trim(),
-    RECAPTCHA_SECRET_KEY: document.getElementById("ss-recaptcha-secret-key").value
+    GOOGLE_CLIENT_ID: document.getElementById('ss-google-client-id').value,
+    GOOGLE_CLIENT_SECRET: document.getElementById('ss-google-client-secret').value,
+    MAIL_SERVER: document.getElementById('ss-mail-server').value,
+    MAIL_PORT: parseInt(document.getElementById('ss-mail-port').value) || 587,
+    MAIL_USE_TLS: document.getElementById('ss-mail-use-tls').checked,
+    MAIL_USERNAME: document.getElementById('ss-mail-username').value,
+    MAIL_PASSWORD: document.getElementById('ss-mail-password').value,
+    CAPTCHA_PROVIDER: (document.querySelector('input[name="ss-captcha-provider"]:checked') || {}).value || 'altcha',
+    RECAPTCHA_SITE_KEY: document.getElementById('ss-recaptcha-site-key').value.trim(),
+    RECAPTCHA_SECRET_KEY: document.getElementById('ss-recaptcha-secret-key').value,
   };
   try {
-    const r = await apiFetch("/api/system-settings", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(data)
+    const r = await apiFetch('/api/system-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
     });
     const d = await r.json();
-    if (d.status === "ok") {
-      showToast(d.message || "تنظیمات ذخیره شد");
+    if (d.status === 'ok') {
+      showToast(d.message || 'تنظیمات ذخیره شد');
       closeSystemSettingsModal();
     } else {
-      showToast(d.error || "خطا در ذخیره", "error");
+      showToast(d.error || 'خطا در ذخیره', 'error');
     }
-  } catch(e) { showToast("خطا: " + e.message, "error"); }
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
 }
 
-// Switch CAPTCHA off for every form (provider "none") and save at once.
 async function disableAllCaptcha() {
-  if (!confirm("کپچا برای فرم‌های ورود، ثبت‌نام و تماس خاموش شود؟")) { return; }
+  if (!confirm('کپچا برای فرم‌های ورود، ثبت‌نام و تماس خاموش شود؟')) return;
   const none = document.querySelector('input[name="ss-captcha-provider"][value="none"]');
-  if (none) { none.checked = true; }
+  if (none) none.checked = true;
   await saveSystemSettings();
 }
 
 async function testSystemEmail() {
-  const toEmail = document.getElementById("ss-mail-username").value;
-  if (!toEmail) { showToast("ایمیل خود را وارد کنید", "error"); return; }
+  const toEmail = document.getElementById('ss-mail-username').value;
+  if (!toEmail) { showToast('ایمیل خود را وارد کنید', 'error'); return; }
   try {
-    const r = await apiFetch("/api/system-settings/test-email", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({to_email: toEmail})
+    const r = await apiFetch('/api/system-settings/test-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to_email: toEmail }),
     });
     const d = await r.json();
-    if (d.status === "ok") { showToast(d.message); } else { showToast(d.error || "خطا", "error"); }
-  } catch(e) { showToast("خطا: " + e.message, "error"); }
+    if (d.status === 'ok') showToast(d.message);
+    else showToast(d.error || 'خطا', 'error');
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
 }
-
 </script>
 {% endblock %}

@@ -1,0 +1,245 @@
+/**
+ * @file:   web/static/js/ui/components.js
+ * @brief:  Small component library (factory pattern) for the glass-lite monitoring UI.
+ * @details Every factory returns a "component object":  { el, update(props), ...methods }.
+ *          - el      : the root DOM node (build once, insert once)
+ *          - update  : patch the SAME node with new data (so polling never rebuilds the DOM,
+ *                      and hover / drag state survive refreshes)
+ *          All text goes through textContent / text nodes, never innerHTML → no XSS from
+ *          printer names, OID descriptions, alert texts, etc.
+ * @deps:   optional global Sortable (already shipped in static/js/Sortable.min.js)
+ * @exports window.UI
+ */
+(function (global) {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  /* ───────────── DOM helpers ───────────── */
+  function create(ns, tag, props, kids) {
+    const el = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.setAttribute('class', v);
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+    append(el, kids);
+    return el;
+  }
+  function append(el, kids) {
+    for (const c of kids || []) {
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) append(el, c);
+      else el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+  }
+  const h   = (tag, props, ...kids) => create(null, tag, props, kids);
+  const svg = (tag, props, ...kids) => create(SVG_NS, tag, props, kids);
+  const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+
+  /* ───────────── Formatting ───────────── */
+  const fmt = {
+    num: (n, d = 1) => (n == null || Number.isNaN(Number(n))) ? '—'
+      : Number(n).toLocaleString('fa-IR', { minimumFractionDigits: d, maximumFractionDigits: d }),
+    time: (iso, o = { timeStyle: 'medium' }) => iso ? new Date(iso).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', ...o }) : '—',
+    date: (iso, o = { dateStyle: 'medium' }) => iso ? new Date(iso).toLocaleDateString('fa-IR', o) : '—',
+    ticks: (t) => { const s = Math.floor(Number(t) / 100); return `${fmt.num(Math.floor(s / 3600), 0)} ساعت و ${fmt.num(Math.floor(s % 3600 / 60), 0)} دقیقه`; },
+  };
+
+  /** ok | warn | bad for a value against {min,max}; warn = inner 10% margin of the band edge. */
+  function tone(value, limits) {
+    if (value == null || !limits) return 'ok';
+    if (value < limits.min || value > limits.max) return 'bad';
+    const m = (limits.max - limits.min) * 0.1;
+    return (value < limits.min + m || value > limits.max - m) ? 'warn' : 'ok';
+  }
+
+  /* ───────────── Chip ───────────── */
+  function Chip({ label, value, tone: t, ltr = false }) {
+    const b = h('b', { class: ltr ? 'ui-ltr' : '' }, value);
+    const el = h('span', { class: 'ui-chip' }, label ? label + ' ' : null, b);
+    const api = {
+      el,
+      update(p) {
+        if ('value' in p) b.textContent = p.value;
+        if ('tone' in p) el.className = 'ui-chip' + (p.tone ? ' ui-chip--' + p.tone : '');
+      },
+    };
+    api.update({ tone: t });
+    return api;
+  }
+
+  /* ───────────── Panel ───────────── */
+  function Panel({ id, title, hint = '', span = 4, body, flush = false }) {
+    const hintEl = h('small', { class: 'ui-panel__hint' }, hint);
+    const bodyEl = h('div', { class: 'ui-panel__body' + (flush ? ' ui-panel__body--flush' : '') });
+    const titleEl = h('h2', { class: 'ui-panel__title' }, title);
+    const el = h('section', { class: `ui-panel ui-span-${span}`, 'data-id': id },
+      h('header', { class: 'ui-panel__head' }, titleEl, hintEl), bodyEl);
+    const api = {
+      id, el, bodyEl,
+      setTitle: (t) => { titleEl.textContent = t; },
+      setHint:  (t) => { hintEl.textContent = t || ''; },
+      setBody:  (...nodes) => { clear(bodyEl); append(bodyEl, nodes); },
+    };
+    if (body) api.setBody(body);
+    return api;
+  }
+
+  /* ───────────── StatCard (a Panel with a big value + meter) ───────────── */
+  function StatCard({ id, title, limits, scale }) {
+    const valueEl = h('span'); const unitEl = h('span', { class: 'ui-stat__unit' });
+    const deltaEl = h('div', { class: 'ui-stat__delta' });
+    const zone = h('i', { class: 'ui-meter__zone' }); const pin = h('u', { class: 'ui-meter__pin', style: { textDecoration: 'none' } });
+    const stat = h('div', { class: 'ui-stat' },
+      h('div', { class: 'ui-stat__value' }, valueEl, unitEl), deltaEl, h('div', { class: 'ui-meter' }, zone, pin));
+    const panel = Panel({ id, title, span: 3, body: stat });
+    const pct = (v) => Math.min(100, Math.max(0, (v - scale.min) / (scale.max - scale.min) * 100));
+    zone.style.right = pct(limits.min) + '%'; zone.style.width = (pct(limits.max) - pct(limits.min)) + '%';
+    return Object.assign(panel, {
+      update({ value, unit, prev, active = true }) {
+        if (!active || value == null) {
+          valueEl.textContent = '—'; unitEl.textContent = ''; deltaEl.textContent = 'سنسور غیرفعال';
+          deltaEl.className = 'ui-stat__delta'; stat.className = 'ui-stat ui-stat--bad'; pin.style.display = 'none'; panel.setHint('غیرفعال'); return;
+        }
+        valueEl.textContent = fmt.num(value); unitEl.textContent = unit || '';
+        stat.className = 'ui-stat ui-stat--' + tone(value, limits);
+        const d = prev == null ? 0 : +(value - prev).toFixed(1);
+        deltaEl.className = 'ui-stat__delta' + (d > 0 ? ' ui-stat__delta--up' : d < 0 ? ' ui-stat__delta--down' : '');
+        deltaEl.textContent = d === 0 ? 'بدون تغییر' : `${d > 0 ? '▲' : '▼'} ${fmt.num(Math.abs(d))} نسبت به نمونهٔ قبل`;
+        pin.style.display = ''; pin.style.right = pct(value) + '%'; panel.setHint('فعال');
+      },
+    });
+  }
+
+  /* ───────────── KeyValue / DataTable ───────────── */
+  function KeyValue({ id, title, hint, span = 4 }) {
+    const tbody = h('tbody'); const panel = Panel({ id, title, hint, span, flush: true, body: h('table', { class: 'ui-table ui-kv' }, tbody) });
+    return Object.assign(panel, {
+      update(rows) { clear(tbody); rows.forEach(([k, v, ltr]) => tbody.appendChild(h('tr', null, h('td', null, k), h('td', null, ltr ? h('span', { class: 'ui-ltr' }, v) : v)))); },
+    });
+  }
+
+  /** columns: [{label, render(row)→node|string, num?:bool, mono?:bool}] */
+  function DataTable({ id, title, hint, span = 8, columns }) {
+    const tbody = h('tbody');
+    const thead = h('thead', null, h('tr', null, columns.map((c) => h('th', null, c.label))));
+    const panel = Panel({ id, title, hint, span, flush: true, body: h('div', { class: 'ui-scroll' }, h('table', { class: 'ui-table' }, thead, tbody)) });
+    return Object.assign(panel, {
+      update(rows) {
+        clear(tbody);
+        rows.forEach((r) => tbody.appendChild(h('tr', null, columns.map((c) =>
+          h('td', { class: (c.num ? 'is-num ' : '') + (c.mono ? 'ui-mono' : '') }, c.render(r))))));
+      },
+    });
+  }
+
+  /* ───────────── Summary + alerts panel ───────────── */
+  function AlertsPanel({ id, title, span = 4 }) {
+    const trio = h('div', { class: 'ui-trio' }); const list = h('div');
+    const panel = Panel({ id, title, span, flush: true, body: [h('div', { class: 'ui-panel__body' }, trio), list] });
+    const cell = (l, v, ok) => h('div', null, h('span', null, l), h('b', { class: ok ? 'is-ok' : '' }, fmt.num(v, 0)));
+    return Object.assign(panel, {
+      update({ active, inactive, total, alerts }) {
+        panel.setHint(`${fmt.num(alerts.length, 0)} هشدار`);
+        clear(trio); append(trio, [cell('OID فعال', active, true), cell('غیرفعال', inactive), cell('کل', total)]);
+        clear(list);
+        if (!alerts.length) list.appendChild(h('div', { class: 'ui-empty' }, h('span', { class: 'ui-dot' }), 'هشدار فعالی وجود ندارد'));
+        else list.appendChild(h('table', { class: 'ui-table' }, h('tbody', null, alerts.map((a) =>
+          h('tr', null, h('td', null, h('span', { class: 'ui-dot ui-dot--bad' }), typeof a === 'string' ? a : (a.message || JSON.stringify(a))))))));
+      },
+    });
+  }
+
+  /* ───────────── DualAxisChart ─────────────
+   * series: [{key,label,unit,limits:{min,max}}]  (exactly two: left axis = a, right axis = b)
+   * update({dates:[iso...], values:{[key]: (number|null)[]}})  → null = gap                */
+  function DualAxisChart({ id, title, hint, span = 8, series }) {
+    const W = 640, H = 240, M = { l: 44, r: 44, t: 14, b: 28 }, IW = W - M.l - M.r, IH = H - M.t - M.b;
+    const root = svg('svg', { viewBox: `0 0 ${W} ${H}` });
+    const tip = h('div', { class: 'ui-tip' }); const legend = h('div', { class: 'ui-legend' });
+    const wrap = h('div', { class: 'ui-chart' }, root, tip);
+    const panel = Panel({ id, title, hint, span, body: [wrap, legend] });
+    let S = null, data = null, cur, pa, pb;
+
+    const range = (arr, L) => { const ns = arr.filter((v) => v != null); const lo = Math.min(...ns, L.min), hi = Math.max(...ns, L.max), p = (hi - lo) * .08; return [lo - p, hi + p]; };
+    function scales() {
+      const n = data.dates.length, [al, ah] = range(data.values[series[0].key], series[0].limits), [bl, bh] = range(data.values[series[1].key], series[1].limits);
+      return { n, al, ah, bl, bh, X: (i) => M.l + (n > 1 ? i / (n - 1) : .5) * IW,
+        Ya: (v) => M.t + (1 - (v - al) / (ah - al)) * IH, Yb: (v) => M.t + (1 - (v - bl) / (bh - bl)) * IH };
+    }
+    const path = (vals, Y) => { let d = '', pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${S.X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; }); return d; };
+
+    function draw() {
+      clear(root); S = scales();
+      const [A, B] = series, va = data.values[A.key], vb = data.values[B.key];
+      root.appendChild(svg('rect', { class: 'ui-chart__band', x: M.l, y: S.Ya(A.limits.max), width: IW, height: S.Ya(A.limits.min) - S.Ya(A.limits.max) }));
+      for (let i = 0; i <= 4; i++) {
+        const y = M.t + IH * i / 4;
+        root.appendChild(svg('line', { class: 'ui-chart__grid', x1: M.l, x2: W - M.r, y1: y, y2: y }));
+        root.appendChild(svg('text', { class: 'ui-chart__label ui-chart__label--a', x: M.l - 6, y: y + 4, 'text-anchor': 'end' }, Math.round(S.ah - (S.ah - S.al) * i / 4) + (A.unit === '°C' ? '°' : '')));
+        root.appendChild(svg('text', { class: 'ui-chart__label ui-chart__label--b', x: W - M.r + 6, y: y + 4 }, Math.round(S.bh - (S.bh - S.bl) * i / 4) + (B.unit === '%' ? '%' : '')));
+      }
+      [B.limits.min, B.limits.max].forEach((v) => root.appendChild(svg('line', { class: 'ui-chart__limit', x1: M.l, x2: W - M.r, y1: S.Yb(v), y2: S.Yb(v) })));
+      data.dates.forEach((d, i) => {
+        if (i % 5 === 0) root.appendChild(svg('text', { class: 'ui-chart__label', x: S.X(i), y: H - 8, 'text-anchor': 'middle' }, fmt.date(d, { month: 'numeric', day: 'numeric' })));
+        if (va[i] == null && vb[i] == null) root.appendChild(svg('line', { class: 'ui-chart__gap', x1: S.X(i), x2: S.X(i), y1: M.t, y2: M.t + IH }));
+      });
+      root.appendChild(svg('path', { class: 'ui-line ui-line--b', d: path(vb, S.Yb) }));
+      root.appendChild(svg('path', { class: 'ui-line ui-line--a', d: path(va, S.Ya) }));
+      cur = svg('line', { class: 'ui-chart__cursor', y1: M.t, y2: M.t + IH, style: { display: 'none' } });
+      pa = svg('circle', { class: 'ui-pt--a', r: 4, style: { display: 'none' } }); pb = svg('circle', { class: 'ui-pt--b', r: 4, style: { display: 'none' } });
+      root.append(cur, pa, pb);
+      legendRows();
+    }
+    function legendRows() {
+      clear(legend);
+      series.forEach((s, idx) => {
+        const ns = data.values[s.key].filter((v) => v != null); if (!ns.length) return;
+        const avg = ns.reduce((a, b) => a + b, 0) / ns.length;
+        legend.appendChild(h('span', null, h('i', { class: idx ? 'b' : 'a' }), `${s.label}: کمینه `, h('b', null, fmt.num(Math.min(...ns))), ' · میانگین ', h('b', null, fmt.num(avg)), ' · بیشینه ', h('b', null, fmt.num(Math.max(...ns)))));
+      });
+      const gaps = data.dates.filter((_, i) => data.values[series[0].key][i] == null).length;
+      legend.appendChild(h('span', null, 'روز بدون داده ', h('b', null, fmt.num(gaps, 0))));
+    }
+
+    root.addEventListener('mousemove', (e) => {
+      if (!S) return;
+      const r = root.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W;
+      const i = Math.max(0, Math.min(S.n - 1, Math.round((x - M.l) / IW * (S.n - 1)))), px = S.X(i);
+      const va = data.values[series[0].key][i], vb = data.values[series[1].key][i];
+      cur.setAttribute('x1', px); cur.setAttribute('x2', px); cur.style.display = '';
+      const put = (c, y) => { if (y == null) c.style.display = 'none'; else { c.setAttribute('cx', px); c.setAttribute('cy', y); c.style.display = ''; } };
+      put(pa, va == null ? null : S.Ya(va)); put(pb, vb == null ? null : S.Yb(vb));
+      const line = (s, v, c) => h('div', { style: { color: `var(--ui-series-${c})`, fontWeight: 600 } }, `${s.label}: ${v == null ? 'بدون داده' : fmt.num(v) + ' ' + s.unit}`);
+      clear(tip); append(tip, [h('div', null, fmt.date(data.dates[i])), line(series[0], va, 'a'), line(series[1], vb, 'b')]);
+      tip.style.display = 'block'; tip.style.left = Math.min(px / W * r.width + 12, r.width - 150) + 'px';
+    });
+    root.addEventListener('mouseleave', () => { tip.style.display = 'none'; [cur, pa, pb].forEach((n) => n && (n.style.display = 'none')); });
+
+    return Object.assign(panel, {
+      update(next) {
+        const ok = next && next.dates && next.dates.length > 1 && series.every((s) => (next.values[s.key] || []).some((v) => v != null));
+        if (!ok) { data = null; S = null; clear(root); clear(legend); legend.appendChild(h('span', null, 'داده‌ای برای نمایش وجود ندارد')); return; }
+        data = next; draw();
+      },
+    });
+  }
+
+  /* ───────────── PanelGrid: ordered, drag-sortable, order persisted ───────────── */
+  function PanelGrid({ storageKey, panels, defaultOrder }) {
+    const el = h('main', { class: 'ui-grid' });
+    const ids = () => defaultOrder.filter((id) => panels[id]);
+    const load = () => { try { const o = JSON.parse(localStorage.getItem(storageKey)); if (Array.isArray(o)) return o.filter((id) => panels[id]).concat(ids().filter((id) => !o.includes(id))); } catch (_) { /* ignore */ } return ids(); };
+    const save = () => { try { localStorage.setItem(storageKey, JSON.stringify([...el.children].map((c) => c.dataset.id))); } catch (_) { /* ignore */ } };
+    const place = (order) => order.forEach((id) => el.appendChild(panels[id].el));
+    place(load());
+    if (global.Sortable) global.Sortable.create(el, { handle: '.ui-panel__head', animation: 0, ghostClass: 'ui-panel--ghost', onEnd: save });
+    return { el, reset() { try { localStorage.removeItem(storageKey); } catch (_) { /* ignore */ } place(ids()); } };
+  }
+
+  global.UI = { h, svg, clear, fmt, tone, Chip, Panel, StatCard, KeyValue, DataTable, AlertsPanel, DualAxisChart, PanelGrid };
+})(window);

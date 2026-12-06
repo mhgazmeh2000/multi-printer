@@ -1,471 +1,106 @@
 {#
   @file:         web/templates/security.html
   @brief:        Admin page that shows security events and statistics.
-  @details:      Responsibilities: Render the security events table and summary cards.
-  @dependencies: template base.html
-  @notes:        None.
+  @details:      Responsibilities: Render the KPI row, the top-IP list and the filterable
+                 events table. All styling comes from css/ui (no page-local <style>).
+  @dependencies: template base.html, macros _ui.html, /api/security/stats, /api/security/events
+  @notes:        Components: ui-toolbar, ui-grid, ui-kpi, ui-panel, ui-pills, ui-table, ui-pagination.
 #}
 
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}امنیت سیستم{% endblock %}
 
-{% block head %}  <style>
-  .security-page {
-    max-width: 1280px;
-    margin: 0 auto;
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-  .security-log-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-  }
-  .security-log-filters {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .security-log-filters .filter-btn {
-    background: rgba(255,255,255,.04);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 5px 12px;
-    font-size: 12px;
-    color: var(--text2);
-    cursor: pointer;
-    transition: all .15s;
-    font-family: inherit;
-  }
-  .security-log-filters .filter-btn:hover {
-    background: rgba(255,255,255,.08);
-    color: var(--text);
-  }
-  .security-log-filters .filter-btn.active {
-    background: rgba(0,212,255,.12);
-    border-color: rgba(0,212,255,.4);
-    color: var(--cyan);
-  }
-  .pg-counter {
-    font-size: 11px;
-    color: var(--text3);
-    font-family: var(--mono);
-    white-space: nowrap;
-  }
-  .sec-log-table {
-    width: 100%;
-    border-collapse: collapse;
-    min-width: 980px;
-  }
-  .sec-log-table th,
-  .sec-log-table td {
-    padding: 10px 8px;
-    border-bottom: 1px solid var(--border);
-    text-align: right;
-    vertical-align: top;
-    font-size: 12px;
-  }
-  .sec-log-table th {
-    background: rgba(255,255,255,.03);
-    color: var(--text3);
-    font-family: var(--mono);
-    letter-spacing: .4px;
-  }
-  .sec-log-table td {
-    color: var(--text);
-  }
-  .sec-log-table tr:hover td {
-    background: rgba(255,255,255,.02);
-  }
-  .log-pagination {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 10px 0;
-    flex-wrap: wrap;
-  }
-  .pg-btn {
-    background: rgba(255,255,255,.04);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 12px;
-    color: var(--text2);
-    cursor: pointer;
-    font-family: var(--mono);
-    min-width: 28px;
-    text-align: center;
-    transition: all .15s;
-  }
-  .pg-btn:hover:not(:disabled) {
-    background: rgba(255,255,255,.08);
-    color: var(--text);
-  }
-  .pg-btn:disabled {
-    opacity: .3;
-    cursor: not-allowed;
-  }
-  .pg-btn.pg-active {
-    background: rgba(0,212,255,.15);
-    border-color: rgba(0,212,255,.4);
-    color: var(--cyan);
-  }
-  .pg-arrow {
-    font-size: 16px;
-    min-width: 30px;
-  }
-  .pg-info {
-    font-size: 11px;
-    color: var(--text3);
-    margin: 0 6px;
-    font-family: var(--mono);
-  }
-  .log-empty {
-    padding: 24px;
-    text-align: center;
-    color: var(--text2);
-    font-size: 13px;
-  }
-  .sec-timestamp {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text2);
-    white-space: nowrap;
-  }
-  .sec-ip {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--cyan);
-    direction: ltr;
-  }
-  .sec-endpoint {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--text3);
-    direction: ltr;
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .sec-details {
-    font-size: 11px;
-    color: var(--text2);
-    max-width: 240px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .security-header,
-  .security-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    box-shadow: 0 12px 30px rgba(0,0,0,.16);
-  }
-  .security-header {
-    padding: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  .security-header h1 {
-    margin: 0 0 8px;
-    font-size: 24px;
-    color: var(--text);
-  }
-  .security-header p {
-    margin: 0;
-    color: var(--text2);
-    line-height: 1.8;
-  }
-  .security-actions {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .security-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 14px;
-  }
-  .security-stat {
-    padding: 16px;
-  }
-  .security-stat-label {
-    color: var(--text3);
-    font-size: 12px;
-    margin-bottom: 8px;
-  }
-  .security-stat-value {
-    font-size: 28px;
-    font-family: var(--mono);
-    color: var(--text);
-    font-weight: 700;
-  }
-  .security-stat-note {
-    margin-top: 8px;
-    color: var(--text2);
-    font-size: 12px;
-  }
-  .security-card {
-    padding: 18px;
-  }
-  .security-card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 14px;
-  }
-  .security-card-head h2 {
-    margin: 0;
-    font-size: 18px;
-    color: var(--text);
-  }
-  .security-muted {
-    color: var(--text2);
-    font-size: 12px;
-  }
-  .security-filters {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 12px;
-    align-items: end;
-  }
-  .security-field label {
-    display: block;
-    margin-bottom: 6px;
-    color: var(--text3);
-    font-size: 12px;
-  }
-  .security-field .form-input {
-    width: 100%;
-  }
-  .security-table-wrap {
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-  }
-  .security-table {
-    width: 100%;
-    border-collapse: collapse;
-    min-width: 980px;
-  }
-  .security-table th,
-  .security-table td {
-    padding: 12px 10px;
-    border-bottom: 1px solid var(--border);
-    text-align: right;
-    vertical-align: top;
-    font-size: 12px;
-  }
-  .security-table th {
-    background: rgba(255,255,255,.03);
-    color: var(--text3);
-    font-family: var(--mono);
-    letter-spacing: .4px;
-  }
-  .security-table td {
-    color: var(--text);
-  }
-  .security-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 11px;
-    font-family: var(--mono);
-    border: 1px solid transparent;
-    white-space: nowrap;
-  }
-  .security-badge.info {
-    color: var(--cyan);
-    background: rgba(0,212,255,.08);
-    border-color: rgba(0,212,255,.24);
-  }
-  .security-badge.warning {
-    color: var(--orange);
-    background: rgba(255,112,67,.08);
-    border-color: rgba(255,112,67,.24);
-  }
-  .security-badge.critical {
-    color: var(--red);
-    background: rgba(255,61,61,.08);
-    border-color: rgba(255,61,61,.24);
-  }
-  .security-status.ok {
-    color: var(--green);
-  }
-  .security-status.fail {
-    color: var(--red);
-  }
-  .security-list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .security-list-item {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    align-items: center;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: rgba(255,255,255,.02);
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-  .security-empty {
-    padding: 20px;
-    text-align: center;
-    color: var(--text2);
-  }
-  @media (max-width: 768px) {
-    .security-page { padding: 14px; }
-    .security-header h1 { font-size: 20px; }
-  }
-</style>
-{% endblock %}
-
 {% block content %}
-<main class="security-page">
-  <section class="security-header">
-    <div>
-      <h1>🛡️ داشبورد امنیت</h1>
-      <p>نمایش رویدادهای امنیتی، تلاش‌های ورود ناموفق، وضعیت هشدارها و IPهای پرتکرار. این صفحه فقط برای ادمین قابل مشاهده است.</p>
-    </div>
-    <div class="security-actions">
-      <button class="btn btn-cyan" type="button" onclick="reloadSecurityData()">↻ بروزرسانی</button>
-      <a class="btn btn-green" href="{{ url_for('users.users_page') }}">👤 مدیریت کاربران</a>
-      <a class="btn btn-cyan" href="{{ url_for('dashboard.index') }}">← بازگشت به داشبورد</a>
-    </div>
-  </section>
+{{ ui.page_start() }}
 
-  <section class="security-grid">
-    <article class="security-card security-stat">
-      <div class="security-stat-label">ورود ناموفق ۲۴ ساعت اخیر</div>
-      <div class="security-stat-value" id="stat-failed-24h">—</div>
-      <div class="security-stat-note">شمار تلاش‌های ناموفق اخیر</div>
-    </article>
-    <article class="security-card security-stat">
-      <div class="security-stat-label">ورود موفق ۲۴ ساعت اخیر</div>
-      <div class="security-stat-value" id="stat-success-24h">—</div>
-      <div class="security-stat-note">شمار احراز هویت‌های موفق</div>
-    </article>
-    <article class="security-card security-stat">
-      <div class="security-stat-label">کل رویدادها در ۷ روز اخیر</div>
-      <div class="security-stat-value" id="stat-total-7d">—</div>
-      <div class="security-stat-note">تمام رویدادهای امنیتی ثبت‌شده</div>
-    </article>
-    <article class="security-card security-stat">
-      <div class="security-stat-label">هشدار و بحرانی در ۷ روز اخیر</div>
-      <div class="security-stat-value" id="stat-warnings-7d">—</div>
-      <div class="security-stat-note">سطح warning و critical</div>
-    </article>
-    <article class="security-card security-stat">
-      <div class="security-stat-label">رویداد بحرانی ۷ روز اخیر</div>
-      <div class="security-stat-value" id="stat-critical-7d">—</div>
-      <div class="security-stat-note">فقط severity=critical</div>
-    </article>
-  </section>
+  {% call ui.toolbar('داشبورد امنیت', 'رویدادهای امنیتی، تلاش‌های ورود ناموفق، وضعیت هشدارها و IPهای پرتکرار — فقط برای ادمین', '🛡️') %}
+    <button class="ui-btn" type="button" onclick="reloadSecurityData()">↻ بروزرسانی</button>
+    <a class="ui-btn ui-btn--success" href="{{ url_for('users.users_page') }}">👤 مدیریت کاربران</a>
+    <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← بازگشت به داشبورد</a>
+  {% endcall %}
 
-  <section class="security-card">
-    <div class="security-card-head">
-      <div>
-        <h2>IPهای پرتکرار در failed login</h2>
-        <div class="security-muted">بازه زمانی: ۷ روز اخیر</div>
-      </div>
-      <div class="security-muted" id="top-ip-status">در حال دریافت...</div>
-    </div>
-    <div id="top-ip-list" class="security-list">
-      <div class="security-empty">در حال بارگذاری...</div>
-    </div>
-  </section>
+  {{ ui.content_start() }}
+    <section class="ui-grid" aria-label="آمار امنیتی">
+      <div class="ui-span-4">{{ ui.kpi('ورود ناموفق ۲۴ ساعت اخیر', 'stat-failed-24h', 'شمار تلاش‌های ناموفق اخیر', 'bad') }}</div>
+      <div class="ui-span-4">{{ ui.kpi('ورود موفق ۲۴ ساعت اخیر', 'stat-success-24h', 'شمار احراز هویت‌های موفق', 'ok') }}</div>
+      <div class="ui-span-4">{{ ui.kpi('کل رویدادها در ۷ روز اخیر', 'stat-total-7d', 'تمام رویدادهای امنیتی ثبت‌شده', 'info') }}</div>
+      <div class="ui-span-6">{{ ui.kpi('هشدار و بحرانی در ۷ روز اخیر', 'stat-warnings-7d', 'سطح warning و critical', 'warn') }}</div>
+      <div class="ui-span-6">{{ ui.kpi('رویداد بحرانی ۷ روز اخیر', 'stat-critical-7d', 'فقط severity=critical', 'bad') }}</div>
+    </section>
 
-  <section class="security-card">
-    <div class="security-card-head">
-      <div>
-        <h2>فیلتر رویدادهای امنیتی</h2>
-        <div class="security-muted">نمایش تازه‌ترین رخدادها با قابلیت محدودسازی بر اساس نوع، شدت و شناسه کاربر</div>
+    {% call ui.panel_start('IPهای پرتکرار در failed login', '🌐', hint='بازه زمانی: ۷ روز اخیر') %}
+      <span class="ui-status" id="top-ip-status">در حال دریافت...</span>
+    {% endcall %}
+      <div id="top-ip-list" class="ui-list" aria-live="polite">
+        <div class="ui-text-sm ui-muted">در حال بارگذاری...</div>
       </div>
-      <div class="security-muted" id="events-status">در حال دریافت...</div>
-    </div>
+    {{ ui.panel_end() }}
 
-    <div class="security-filters">
-      <div class="security-field">
-        <label for="filter-event-type">نوع رویداد</label>
-        <select id="filter-event-type" class="form-input">
-          <option value="">همه</option>
-        </select>
+    {% call ui.panel_start('فیلتر رویدادهای امنیتی', '🔎', hint='محدودسازی بر اساس نوع، شدت و شناسه کاربر') %}
+      <span class="ui-status" id="events-status">در حال دریافت...</span>
+    {% endcall %}
+      <div class="ui-form-grid">
+        <div class="ui-field">
+          <label class="ui-label" for="filter-event-type">نوع رویداد</label>
+          <select id="filter-event-type" class="ui-select">
+            <option value="">همه</option>
+          </select>
+        </div>
+        <div class="ui-field">
+          <label class="ui-label" for="filter-severity">شدت</label>
+          <select id="filter-severity" class="ui-select">
+            <option value="">همه</option>
+            <option value="info">info</option>
+            <option value="warning">warning</option>
+            <option value="critical">critical</option>
+          </select>
+        </div>
+        <div class="ui-field">
+          <label class="ui-label" for="filter-user-id">شناسه کاربر</label>
+          <input id="filter-user-id" class="ui-input ui-ltr" type="number" min="1" placeholder="مثلاً 1">
+        </div>
+        <div class="ui-field">
+          <label class="ui-label" for="filter-limit">تعداد</label>
+          <select id="filter-limit" class="ui-select">
+            <option value="50">50</option>
+            <option value="100" selected>100</option>
+            <option value="250">250</option>
+            <option value="500">500</option>
+          </select>
+        </div>
+        <div class="ui-field">
+          <span class="ui-label" aria-hidden="true">&nbsp;</span>
+          <button class="ui-btn ui-btn--primary ui-btn--block" type="button" onclick="loadEvents()">🔎 اعمال فیلتر</button>
+        </div>
       </div>
-      <div class="security-field">
-        <label for="filter-severity">شدت</label>
-        <select id="filter-severity" class="form-input">
-          <option value="">همه</option>
-          <option value="info">info</option>
-          <option value="warning">warning</option>
-          <option value="critical">critical</option>
-        </select>
-      </div>
-      <div class="security-field">
-        <label for="filter-user-id">شناسه کاربر</label>
-        <input id="filter-user-id" class="form-input" type="number" min="1" placeholder="مثلاً 1">
-      </div>
-      <div class="security-field">
-        <label for="filter-limit">تعداد</label>
-        <select id="filter-limit" class="form-input">
-          <option value="50">50</option>
-          <option value="100" selected>100</option>
-          <option value="250">250</option>
-          <option value="500">500</option>
-        </select>
-      </div>
-      <div class="security-field">
-        <button class="btn btn-cyan" type="button" onclick="loadEvents()">🔎 اعمال فیلتر</button>
-      </div>
-    </div>
 
-    <div class="security-log-toolbar">
-      <div class="security-log-filters" id="security-log-filters">
-        <button class="filter-btn active" onclick="secFilterLog('all',this)">همه</button>
-        <button class="filter-btn" onclick="secFilterLog('failed_login',this)">🔴 ناموفق</button>
-        <button class="filter-btn" onclick="secFilterLog('successful_login',this)">🟢 موفق</button>
-        <button class="filter-btn" onclick="secFilterLog('account_locked',this)">🔒 قفل</button>
-        <button class="filter-btn" onclick="secFilterLog('suspicious_activity',this)">⚠ مشکوک</button>
-        <button class="filter-btn" onclick="secFilterLog('user_created',this)">👤 کاربر</button>
-        <button class="filter-btn" onclick="secFilterLog('user_role_changed',this)">🔑 نقش</button>
-        <button class="filter-btn" onclick="secFilterLog('rate_limit_hit',this)">🚫 محدودیت</button>
+      <div class="ui-row ui-row--between" style="margin-top:4px">
+        <div class="ui-pills" id="security-log-filters" role="group" aria-label="فیلتر سریع نوع رویداد">
+          <button class="ui-pill is-active" type="button" onclick="secFilterLog('all',this)">همه</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('failed_login',this)">🔴 ناموفق</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('successful_login',this)">🟢 موفق</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('account_locked',this)">🔒 قفل</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('suspicious_activity',this)">⚠ مشکوک</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('user_created',this)">👤 کاربر</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('user_role_changed',this)">🔑 نقش</button>
+          <button class="ui-pill" type="button" onclick="secFilterLog('rate_limit_hit',this)">🚫 محدودیت</button>
+        </div>
+        <div class="ui-pagination__info" id="sec-log-count"></div>
       </div>
-      <div class="pg-counter" id="sec-log-count"></div>
-    </div>
 
-    <div class="security-table-wrap" style="margin-top:12px">
-      <div id="events-tbody">
-        <div class="security-empty">در حال بارگذاری...</div>
+      <div class="ui-table-wrap" id="events-tbody" aria-live="polite">
+        <div class="ui-table__empty">در حال بارگذاری...</div>
       </div>
-    </div>
-  </section>
-</main>
+    {{ ui.panel_end() }}
+  {{ ui.content_end() }}
+
+{{ ui.page_end() }}
 {% endblock %}
 
 {% block scripts %}
 <script>
-  // ═══════════════════════════════════════════════════════════════════════
-  // Constants & State
-  // ═══════════════════════════════════════════════════════════════════════
   const SEC_PAGE_SIZE = 25;
   const _pgState = {};  // containerId -> {events, page, filterType, counterId}
 
@@ -478,9 +113,6 @@
     oauth_login: '🌐', oauth_failure: '❌', logout: '🚪',
   };
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Utilities
-  // ═══════════════════════════════════════════════════════════════════════
   function escapeHtml(value) {
     if (value === null || value === undefined) return '';
     return String(value)
@@ -493,18 +125,14 @@
 
   function formatTimestamp(value) {
     if (!value) return '—';
-    // Phase E.3: The API sends the time in UTC with 6 microsecond digits ("...123456Z"). some
-    // JavaScript engines do not accept more than 3 decimal places ⇒ before parsing,
-    // It is shortened to milliseconds so that the valid string does not become "Invalid Date".
+    // The API sends UTC with 6 microsecond digits; trim to milliseconds before parsing.
     const normalized = String(value).replace(/(\.\d{3})\d+/, '$1');
     const date = new Date(normalized);
     if (Number.isNaN(date.getTime())) return escapeHtml(value);
-    return new Intl.DateTimeFormat('fa-IR', {
-      dateStyle: 'short', timeStyle: 'medium'
-    }).format(date);
+    return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'medium' }).format(date);
   }
 
-  function badgeClass(severity) {
+  function badgeTone(severity) {
     return ['info', 'warning', 'critical'].includes(severity) ? severity : 'info';
   }
 
@@ -515,9 +143,6 @@
     return data;
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Stats & Top IPs
-  // ═══════════════════════════════════════════════════════════════════════
   async function loadStats() {
     const data = await fetchJson('/api/security/stats');
     document.getElementById('stat-failed-24h').textContent = data.failed_logins_24h ?? 0;
@@ -532,40 +157,37 @@
     topIpStatus.textContent = rows.length ? `${rows.length} IP ثبت شد` : 'بدون IP مشکوک';
 
     if (!rows.length) {
-      topIpList.innerHTML = '<div class="security-empty">در ۷ روز اخیر IP پرتکراری ثبت نشده.</div>';
+      topIpList.innerHTML = '<div class="ui-text-sm ui-muted">در ۷ روز اخیر IP پرتکراری ثبت نشده.</div>';
       return;
     }
     topIpList.innerHTML = rows.map((row, index) => `
-      <div class="security-list-item">
-        <div>#${index + 1} — ${escapeHtml(row.ip || 'نامشخص')}</div>
-        <strong>${escapeHtml(row.count ?? 0)}</strong>
+      <div class="ui-list__item">
+        <span>#${index + 1} — <span class="ui-mono ui-ltr">${escapeHtml(row.ip || 'نامشخص')}</span></span>
+        <b>${escapeHtml(row.count ?? 0)}</b>
       </div>
     `).join('');
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Events — pagination + client-side filtering (same pattern as dashboard)
-  // ═══════════════════════════════════════════════════════════════════════
   function _secBuildRow(ev) {
     const icon = SEC_TYPE_ICONS[ev.event_type] || '📋';
-    const badge = `<span class="security-badge ${badgeClass(ev.severity)}">${escapeHtml(ev.severity || 'info')}</span>`;
+    const badge = `<span class="ui-badge ui-badge--${badgeTone(ev.severity)}">${escapeHtml(ev.severity || 'info')}</span>`;
     const status = ev.success
-      ? '<span class="security-status ok">موفق</span>'
-      : '<span class="security-status fail">ناموفق</span>';
+      ? '<span class="ui-status is-success">موفق</span>'
+      : '<span class="ui-status is-error">ناموفق</span>';
     const user = escapeHtml(ev.user_identifier || (ev.user_id ? 'user#' + ev.user_id : '—'));
     const ip = escapeHtml(ev.ip_address || '—');
     const endpoint = escapeHtml(ev.endpoint || '—');
     const details = escapeHtml(ev.details_text || ev.details || '—');
 
     return `<tr>
-      <td class="sec-timestamp">${formatTimestamp(ev.timestamp)}</td>
+      <td class="ui-mono ui-text-xs is-nowrap">${formatTimestamp(ev.timestamp)}</td>
       <td>${icon} ${escapeHtml(ev.event_type_fa || ev.event_type || '—')}</td>
       <td>${badge}</td>
       <td>${status}</td>
       <td>${user}</td>
-      <td class="sec-ip">${ip}</td>
-      <td class="sec-endpoint" title="${endpoint}">${endpoint}</td>
-      <td class="sec-details" title="${details}">${details}</td>
+      <td class="ui-mono ui-text-xs ui-ltr">${ip}</td>
+      <td class="ui-mono ui-text-xs ui-ltr"><span class="ui-truncate" style="max-width:160px" title="${endpoint}">${endpoint}</span></td>
+      <td class="ui-text-xs"><span class="ui-truncate" style="max-width:240px" title="${details}">${details}</span></td>
     </tr>`;
   }
 
@@ -582,22 +204,22 @@
     if (endP - startP < maxVisible - 1) startP = Math.max(1, endP - maxVisible + 1);
 
     if (startP > 1) {
-      btns += `<button class="pg-btn" onclick="_secGoto('${containerId}',1)">1</button>`;
-      if (startP > 2) btns += '<span class="pg-info">…</span>';
+      btns += `<button class="ui-btn ui-btn--sm" onclick="_secGoto('${containerId}',1)">1</button>`;
+      if (startP > 2) btns += '<span class="ui-pagination__info">…</span>';
     }
     for (let i = startP; i <= endP; i++) {
-      btns += `<button class="pg-btn${i===page?' pg-active':''}" onclick="_secGoto('${containerId}',${i})">${i}</button>`;
+      btns += `<button class="ui-btn ui-btn--sm${i === page ? ' is-active' : ''}" onclick="_secGoto('${containerId}',${i})">${i}</button>`;
     }
     if (endP < totalPages) {
-      if (endP < totalPages - 1) btns += '<span class="pg-info">…</span>';
-      btns += `<button class="pg-btn" onclick="_secGoto('${containerId}',${totalPages})">${totalPages}</button>`;
+      if (endP < totalPages - 1) btns += '<span class="ui-pagination__info">…</span>';
+      btns += `<button class="ui-btn ui-btn--sm" onclick="_secGoto('${containerId}',${totalPages})">${totalPages}</button>`;
     }
 
-    return `<div class="log-pagination">
-      <button class="pg-btn pg-arrow" onclick="_secGoto('${containerId}',${page-1})" ${page<=1?'disabled':''}>&#8249;</button>
+    return `<div class="ui-pagination">
+      <button class="ui-btn ui-btn--sm" onclick="_secGoto('${containerId}',${page - 1})" ${page <= 1 ? 'disabled' : ''}>&#8249;</button>
       ${btns}
-      <button class="pg-btn pg-arrow" onclick="_secGoto('${containerId}',${page+1})" ${page>=totalPages?'disabled':''}>&#8250;</button>
-      <span class="pg-info">${start}–${end} از ${total}</span>
+      <button class="ui-btn ui-btn--sm" onclick="_secGoto('${containerId}',${page + 1})" ${page >= totalPages ? 'disabled' : ''}>&#8250;</button>
+      <span class="ui-pagination__info">${start}–${end} از ${total}</span>
     </div>`;
   }
 
@@ -612,7 +234,7 @@
       : st.events.filter(e => e.event_type === st.filterType);
 
     if (!filtered.length) {
-      el.innerHTML = '<div class="log-empty">رویدادی یافت نشد</div>';
+      el.innerHTML = '<div class="ui-table__empty">رویدادی یافت نشد</div>';
       if (cnt) cnt.textContent = '';
       return;
     }
@@ -622,7 +244,7 @@
 
     const slice = filtered.slice((st.page - 1) * SEC_PAGE_SIZE, st.page * SEC_PAGE_SIZE);
     const rows = slice.map(_secBuildRow).join('');
-    const tableHTML = `<table class="sec-log-table"><thead><tr>
+    const tableHTML = `<table class="ui-table"><thead><tr>
       <th>زمان</th><th>نوع رویداد</th><th>شدت</th><th>وضعیت</th><th>کاربر</th><th>IP</th><th>Endpoint</th><th>جزئیات</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
     const pgHTML = _secBuildPagination(containerId, filtered.length, st.page, SEC_PAGE_SIZE);
@@ -647,8 +269,8 @@
   function secFilterLog(type, btn) {
     const parent = document.getElementById('security-log-filters');
     if (parent) {
-      parent.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      parent.querySelectorAll('.ui-pill').forEach(b => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
     }
     const st = _pgState['events-tbody'];
     if (!st) return;
@@ -657,15 +279,11 @@
     _secRender('events-tbody', st.counterId);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Load events from API and populate _pgState
-  // ═══════════════════════════════════════════════════════════════════════
   async function loadEvents() {
     const el = document.getElementById('events-tbody');
     const status = document.getElementById('events-status');
-    const countEl = document.getElementById('sec-log-count');
     status.textContent = 'در حال دریافت...';
-    el.innerHTML = '<div class="log-empty">در حال بارگذاری...</div>';
+    el.innerHTML = '<div class="ui-table__empty">در حال بارگذاری...</div>';
 
     const params = new URLSearchParams();
     const eventType = document.getElementById('filter-event-type').value;
@@ -683,7 +301,6 @@
       const events = Array.isArray(data.events) ? data.events : [];
       status.textContent = `${events.length} رویداد نمایش داده شد`;
 
-      // Populate event type select
       const select = document.getElementById('filter-event-type');
       const knownValues = new Set(Array.from(select.options).map(o => o.value));
       (data.available_types || []).forEach(item => {
@@ -697,19 +314,13 @@
         }
       });
 
-      // Store in _pgState and render
       const curPage = _pgState['events-tbody']?.page || 1;
       const curFilter = _pgState['events-tbody']?.filterType || 'all';
-      _pgState['events-tbody'] = {
-        events: events,
-        page: curPage,
-        filterType: curFilter,
-        counterId: 'sec-log-count',
-      };
+      _pgState['events-tbody'] = { events, page: curPage, filterType: curFilter, counterId: 'sec-log-count' };
       _secRender('events-tbody', 'sec-log-count');
     } catch (error) {
       status.textContent = error.message;
-      el.innerHTML = `<div class="log-empty">${escapeHtml(error.message)}</div>`;
+      el.innerHTML = `<div class="ui-table__empty">${escapeHtml(error.message)}</div>`;
     }
   }
 

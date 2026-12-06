@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}داشبورد سنسور - PrintGuard{% endblock %}
+
+{% block content %}
+<div class="ui-page" dir="rtl">
+  <div id="sensors-root" aria-live="polite"></div>
+  <a class="ui-btn" href="{{ url_for('dashboard.index') }}" style="position:fixed;bottom:12px;left:12px;text-decoration:none">➔ بازگشت به نمای کلی</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.POLL_INT = {{ poll_interval | default(30) | int }};</script>
+{# components.js is already loaded by base.html (window.UI); only the drag library and this page's controller are added #}
+<script src="{{ url_for('static', filename='js/Sortable.min.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
+<script src="{{ url_for('static', filename='js/sensors-dashboard.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
+{% endblock %}

@@ -1,0 +1,163 @@
+{#
+  @file:         web/templates/_ui.html
+  @brief:        Shared Jinja macros = the markup half of the design system.
+  @details:      Responsibilities: single source of markup for page shell, toolbar, panels,
+                 badges, alerts, empty states, modals and the auth shell. Every macro emits
+                 only classes defined in static/css/ui/components.css (BEM, prefix ui-).
+  @dependencies: web/static/css/ui/tokens.css, web/static/css/ui/components.css
+  @notes:        Import with context:  {% import "_ui.html" as ui with context %}
+                 Macros that accept actions must be used as a block:  {% call ui.toolbar(...) %} … {% endcall %}
+#}
+
+{# ── Page shell ─────────────────────────────────────────────────── #}
+{% macro page_start(modifier='') -%}
+<main class="ui-page {{ modifier }}">
+{%- endmacro %}
+
+{% macro page_end() -%}
+</main>
+{%- endmacro %}
+
+{% macro content_start(modifier='') -%}
+<div class="ui-content {{ modifier }}">
+{%- endmacro %}
+
+{% macro content_end() -%}
+</div>
+{%- endmacro %}
+
+{# ── Toolbar (page header) — actions go in the caller block ──────── #}
+{% macro toolbar(title, subtitle='', icon='', modifier='') -%}
+<header class="ui-toolbar {{ modifier }}">
+  <div class="ui-toolbar__title">
+    {% if icon %}<span class="ui-toolbar__icon" aria-hidden="true">{{ icon }}</span>{% endif %}
+    <div>
+      <h1 class="ui-toolbar__heading">{{ title }}</h1>
+      {% if subtitle %}<p class="ui-toolbar__sub">{{ subtitle }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="ui-toolbar__group">{{ caller() if caller is defined else '' }}</div>
+</header>
+{%- endmacro %}
+
+{# ── Flash messages: one tone mapping for the whole app ──────────── #}
+{% macro flashes() -%}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+    {% set tone = 'success' if category in ['success'] else ('danger' if category in ['error', 'danger'] else ('warn' if category in ['warning', 'warn'] else 'info')) %}
+    <div class="ui-alert ui-alert--{{ tone }}" role="status">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+{%- endmacro %}
+
+{% macro alert(message, tone='info') -%}
+<div class="ui-alert ui-alert--{{ tone }}" role="{{ 'alert' if tone == 'danger' else 'status' }}">{{ message }}</div>
+{%- endmacro %}
+
+{% macro badge(label, tone='neutral', icon='') -%}
+<span class="ui-badge ui-badge--{{ tone }}">{% if icon %}<span aria-hidden="true">{{ icon }}</span>{% endif %}{{ label }}</span>
+{%- endmacro %}
+
+{% macro chip(label, value, tone='', id='') -%}
+<span class="ui-chip{% if tone %} ui-chip--{{ tone }}{% endif %}">{{ label }} <b{% if id %} id="{{ id }}"{% endif %}>{{ value }}</b></span>
+{%- endmacro %}
+
+{% macro empty(icon, title, hint='', modifier='') -%}
+<div class="ui-empty {{ modifier }}">
+  <div class="ui-empty__icon" aria-hidden="true">{{ icon }}</div>
+  <div class="ui-empty__title">{{ title }}</div>
+  {% if hint %}<div class="ui-empty__hint">{{ hint }}</div>{% endif %}
+  {{ caller() if caller is defined else '' }}
+</div>
+{%- endmacro %}
+
+{# ── Panel: the single card component ───────────────────────────────
+   head actions and footer are rendered ONLY through the caller block, so a
+   panel can never grow a second, page-local header/footer style.          #}
+{% macro panel_start(title='', icon='', modifier='', id='', hint='', sortable=False, body_modifier='') -%}
+<section class="ui-panel {{ modifier }}{% if sortable %} ui-panel--sortable{% endif %}"{% if id %} id="{{ id }}"{% endif %}>
+  {% if title %}
+  <header class="ui-panel__head">
+    <h2 class="ui-panel__title">{% if icon %}<span aria-hidden="true">{{ icon }}</span> {% endif %}{{ title }}</h2>
+    {% if hint %}<small class="ui-panel__hint">{{ hint }}</small>{% endif %}
+    {{ caller() if caller is defined else '' }}
+  </header>
+  {% endif %}
+  <div class="ui-panel__body {{ body_modifier }}">
+{%- endmacro %}
+
+{% macro panel_end(footer='') -%}
+  </div>
+  {% if footer %}<footer class="ui-panel__foot">{{ footer }}</footer>{% endif %}
+</section>
+{%- endmacro %}
+
+{# ── Modal ──────────────────────────────────────────────────────────
+   close_hook: page function that must run on close (state reset); if empty the
+   shared [data-ui-close] handler in base.html hides the overlay.            #}
+{% macro modal_start(id, title='', hint='', size='', icon='', close_hook='') -%}
+<div class="ui-modal-overlay" id="{{ id }}"{% if close_hook %} onclick="if (event.target === this) {{ close_hook }}()"{% endif %}>
+  <div class="ui-modal {{ size }}" role="dialog" aria-modal="true" aria-labelledby="{{ id }}-title">
+    <div class="ui-modal__header">
+      <div>
+        <h3 class="ui-modal__title" id="{{ id }}-title">{% if icon %}<span aria-hidden="true">{{ icon }}</span>{% endif %}{{ title }}</h3>
+        {% if hint %}<p class="ui-modal__hint">{{ hint }}</p>{% endif %}
+      </div>
+      <button type="button" class="ui-modal__close" aria-label="بستن"
+        {% if close_hook %}onclick="{{ close_hook }}()"{% else %}data-ui-close{% endif %}>×</button>
+    </div>
+    <div class="ui-modal__body">
+{%- endmacro %}
+
+{% macro modal_end(cancel='انصراف', close_hook='') -%}
+    </div>
+    <div class="ui-modal__footer">
+      <button type="button" class="ui-btn ui-btn--ghost"
+        {% if close_hook %}onclick="{{ close_hook }}()"{% else %}data-ui-close{% endif %}>{{ cancel }}</button>
+      {{ caller() if caller is defined else '' }}
+    </div>
+  </div>
+</div>
+{%- endmacro %}
+
+{# ── KPI tile (static metric rendered by the server) ──────────────── #}
+{% macro kpi(label, value_id='', note='', tone='', icon='', value='—') -%}
+<article class="ui-panel ui-kpi{% if tone %} ui-kpi--{{ tone }}{% endif %}">
+  <div class="ui-kpi__label">{% if icon %}<span aria-hidden="true">{{ icon }}</span> {% endif %}{{ label }}</div>
+  <div class="ui-kpi__value"{% if value_id %} id="{{ value_id }}"{% endif %}>{{ value }}</div>
+  {% if note %}<div class="ui-kpi__note">{{ note }}</div>{% endif %}
+</article>
+{%- endmacro %}
+
+{# ── Auth shell ───────────────────────────────────────────────────── #}
+{% macro auth_start(single=False) -%}
+<main class="ui-auth">
+  <div class="ui-auth__shell{{ ' ui-auth__shell--single' if single else '' }}">
+{%- endmacro %}
+
+{% macro auth_end() -%}
+  </div>
+</main>
+{%- endmacro %}
+
+{% macro auth_hero(badge_label='', title='', text='', points=[]) -%}
+<section class="ui-auth__hero">
+  {% if badge_label %}<span class="ui-auth__badge">{{ badge_label }}</span>{% endif %}
+  {% if title %}<h1>{{ title }}</h1>{% endif %}
+  {% if text %}<p>{{ text }}</p>{% endif %}
+  {% if points %}
+  <ul class="ui-auth__points">
+    {% for point in points %}<li>{{ point }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro auth_card_start(title='') -%}
+<section class="ui-auth__card">
+  {% if title %}<h2>{{ title }}</h2>{% endif %}
+{%- endmacro %}
+
+{% macro auth_card_end() -%}
+</section>
+{%- endmacro %}

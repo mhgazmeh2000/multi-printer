@@ -23,23 +23,23 @@
   // ─── Theme Registration ──────────────────────────────────────────────────────
   function registerThemes() {
     const darkPalette = [
-      "#00d4ff", // cyan
-      "#00e676", // green
-      "#ffd740", // yellow
-      "#ff7043", // orange
-      "#ea80fc", // magenta
-      "#448aff", // blue
-      "#ff3d3d", // red
+      "#ff9830", // series A (orange)  — --ui-series-a
+      "#5794f2", // series B (blue)    — --ui-series-b
+      "#73bf69", // green              — --ui-ok
+      "#f2cc0c", // yellow             — --ui-warn
+      "#f2495c", // red                — --ui-bad
+      "#b877d9", // purple
+      "#37b8c4", // teal
     ];
 
     const lightPalette = [
-      "#0086a7", // darker cyan
-      "#10b981", // green
-      "#f59e0b", // amber/yellow
-      "#f97316", // orange
-      "#a855f7", // purple/magenta
-      "#3b82f6", // blue
-      "#ef4444", // red
+      "#e8590c", // series A (orange)  — --ui-series-a (light)
+      "#2563eb", // series B (blue)    — --ui-series-b (light)
+      "#2f9e44", // green
+      "#b88700", // amber
+      "#d6293e", // red
+      "#9333ea", // purple
+      "#0e7490", // teal
     ];
 
     global.echarts.registerTheme("printguard-dark", {
@@ -47,11 +47,11 @@
       backgroundColor: "transparent",
       textStyle: {
         fontFamily: "'Noto Sans Arabic', 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif",
-        color: "#e4e8f0",
+        color: "#d8d9da",
       },
       title: {
-        textStyle: { color: "#e4e8f0", fontWeight: 600, fontSize: 15 },
-        subtextStyle: { color: "#7b86a0", fontSize: 12 },
+        textStyle: { color: "#d8d9da", fontWeight: 600, fontSize: 15 },
+        subtextStyle: { color: "#7f8896", fontSize: 12 },
       },
       line: {
         itemStyle: { borderWidth: 2 },
@@ -68,16 +68,16 @@
       pie: {
         itemStyle: {
           borderWidth: 2,
-          borderColor: "#151720",
+          borderColor: "#181b1f",
         },
       },
       gauge: {
         axisLine: {
           lineStyle: {
             color: [
-              [0.2, "#ff3d3d"],
-              [0.5, "#ffd740"],
-              [1, "#00e676"],
+              [0.2, "#f2495c"],
+              [0.5, "#f2cc0c"],
+              [1, "#73bf69"],
             ],
             width: 12,
           },
@@ -91,31 +91,31 @@
         containLabel: true,
       },
       categoryAxis: {
-        axisLine: { show: true, lineStyle: { color: "#2a3248" } },
+        axisLine: { show: true, lineStyle: { color: "rgba(255,255,255,0.14)" } },
         axisTick: { show: false },
-        axisLabel: { color: "#7b86a0", fontSize: 11 },
+        axisLabel: { color: "#7f8896", fontSize: 11 },
         splitLine: { show: false },
       },
       valueAxis: {
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#7b86a0", fontSize: 11 },
+        axisLabel: { color: "#7f8896", fontSize: 11 },
         splitLine: {
           show: true,
-          lineStyle: { color: "rgba(42, 50, 72, 0.45)", type: "dashed" },
+          lineStyle: { color: "rgba(255,255,255,0.08)", type: "dashed" },
         },
       },
       tooltip: {
-        backgroundColor: "#151720",
-        borderColor: "#2a3248",
+        backgroundColor: "rgba(11,12,15,0.92)",
+        borderColor: "rgba(255,255,255,0.14)",
         borderWidth: 1,
-        textStyle: { color: "#e4e8f0", fontSize: 12 },
+        textStyle: { color: "#d8d9da", fontSize: 12 },
         extraCssText:
-          "box-shadow: 0 8px 24px rgba(0,0,0,0.5); border-radius: 8px; direction: rtl; text-align: right; font-family: 'Noto Sans Arabic', 'Vazirmatn', sans-serif;",
+          "box-shadow: 0 8px 24px rgba(0,0,0,0.5); border-radius: 4px; direction: rtl; text-align: right; font-family: 'Noto Sans Arabic', 'Vazirmatn', sans-serif;",
       },
       legend: {
-        textStyle: { color: "#9aa5bd", fontSize: 12 },
-        pageTextStyle: { color: "#9aa5bd" },
+        textStyle: { color: "#a3adbb", fontSize: 12 },
+        pageTextStyle: { color: "#a3adbb" },
       },
     });
 
@@ -128,7 +128,7 @@
       },
       title: {
         textStyle: { color: "#0f172a", fontWeight: 600, fontSize: 15 },
-        subtextStyle: { color: "#64748b", fontSize: 12 },
+        subtextStyle: { color: "#526071", fontSize: 12 },
       },
       line: {
         itemStyle: { borderWidth: 2 },
@@ -152,9 +152,9 @@
         axisLine: {
           lineStyle: {
             color: [
-              [0.2, "#ef4444"],
-              [0.5, "#f59e0b"],
-              [1, "#10b981"],
+              [0.2, "#d6293e"],
+              [0.5, "#b88700"],
+              [1, "#2f9e44"],
             ],
             width: 12,
           },
@@ -168,27 +168,27 @@
         containLabel: true,
       },
       categoryAxis: {
-        axisLine: { show: true, lineStyle: { color: "#cbd5e1" } },
+        axisLine: { show: true, lineStyle: { color: "rgba(15,23,42,0.18)" } },
         axisTick: { show: false },
-        axisLabel: { color: "#64748b", fontSize: 11 },
+        axisLabel: { color: "#526071", fontSize: 11 },
         splitLine: { show: false },
       },
       valueAxis: {
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#64748b", fontSize: 11 },
+        axisLabel: { color: "#526071", fontSize: 11 },
         splitLine: {
           show: true,
-          lineStyle: { color: "rgba(203, 213, 225, 0.6)", type: "dashed" },
+          lineStyle: { color: "rgba(15,23,42,0.10)", type: "dashed" },
         },
       },
       tooltip: {
         backgroundColor: "#ffffff",
-        borderColor: "#cbd5e1",
+        borderColor: "rgba(15,23,42,0.18)",
         borderWidth: 1,
         textStyle: { color: "#0f172a", fontSize: 12 },
         extraCssText:
-          "box-shadow: 0 8px 24px rgba(0,0,0,0.12); border-radius: 8px; direction: rtl; text-align: right; font-family: 'Noto Sans Arabic', 'Vazirmatn', sans-serif;",
+          "box-shadow: 0 8px 24px rgba(0,0,0,0.12); border-radius: 4px; direction: rtl; text-align: right; font-family: 'Noto Sans Arabic', 'Vazirmatn', sans-serif;",
       },
       legend: {
         textStyle: { color: "#334155", fontSize: 12 },

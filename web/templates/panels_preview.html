@@ -1,53 +1,42 @@
+{#
+  @file:         web/templates/panels_preview.html
+  @brief:        Gallery of the base ECharts panels.
+  @details:      Responsibilities: Render the page shell; PrintGuardPanels renders into the
+                 slot elements by id.
+  @dependencies: template base.html, macros _ui.html, js/echarts-panels.js
+  @notes:        A "slot" is a panel without a header: the chart draws its own title.
+#}
+
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}پیش‌نمایش پنل‌های پایه ECharts - PrintGuard{% endblock %}
 
 {% block content %}
-<div style="padding: 24px 32px; max-width: 1400px; margin: 0 auto;">
-  <!-- Header -->
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px;">
-    <div>
-      <h2 style="margin:0 0 6px; color:var(--text); font-size:22px; display:flex; align-items:center; gap:8px;">
-        <span>📊</span> پیش‌نمایش پنل‌های پایه ECharts (فاز J.1)
-      </h2>
-      <div style="color:var(--text3); font-size:13px;">نمایش ۸ پنل پایه سازمانی با تم Dark/Light، پشتیبانی کامل RTL و مقیاس‌پذیری واکنش‌گرا</div>
+{{ ui.page_start() }}
+
+  {% call ui.toolbar('پیش‌نمایش پنل‌های پایه ECharts', 'نمایش ۸ پنل پایه سازمانی با تم Dark/Light، پشتیبانی کامل RTL و مقیاس‌پذیری واکنش‌گرا', '📊') %}
+    <button class="ui-btn" type="button" onclick="toggleTheme()" title="تغییر تم">🌓 تغییر تم</button>
+    <a class="ui-btn" href="/">بازگشت به پایش پرینترها 🖨</a>
+  {% endcall %}
+
+  {{ ui.content_start() }}
+    <div class="ui-auto-grid ui-auto-grid--wide">
+      <div class="ui-panel ui-slot ui-slot--sm" id="panel-stat"></div>
+      <div class="ui-panel ui-slot ui-slot--sm" id="panel-bargauge"></div>
+      <div class="ui-panel ui-slot" id="panel-pie"></div>
+      <div class="ui-panel ui-slot" id="panel-text"></div>
+      <div class="ui-panel ui-slot ui-slot--lg ui-span-all" id="panel-timeseries"></div>
+      <div class="ui-panel ui-slot" id="panel-table"></div>
+      <div class="ui-panel ui-slot" id="panel-alertlist"></div>
+      <div class="ui-panel ui-slot ui-slot--lg ui-span-all" id="panel-heatmap"></div>
     </div>
-    <div style="display:flex; gap:12px; align-items:center;">
-      <button class="btn btn-cyan" onclick="toggleTheme()" title="تغییر تم">🌓 تغییر تم (Dark / Light)</button>
-      <a href="/" class="btn" style="text-decoration:none;">بازگشت به پایش پرینترها 🖨</a>
-    </div>
-  </div>
+  {{ ui.content_end() }}
 
-  <!-- Panels Grid -->
-  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:20px;">
-    
-    <!-- 1. Stat Panel -->
-    <div class="card" style="height:220px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-stat"></div>
+{{ ui.page_end() }}
+{% endblock %}
 
-    <!-- 2. Bar Gauge Panel -->
-    <div class="card" style="height:220px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-bargauge"></div>
-
-    <!-- 3. Pie Chart Panel -->
-    <div class="card" style="height:320px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-pie"></div>
-
-    <!-- 4. Text Panel -->
-    <div class="card" style="height:320px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-text"></div>
-
-    <!-- 5. Time Series Panel -->
-    <div class="card" style="grid-column: 1 / -1; height:340px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-timeseries"></div>
-
-    <!-- 6. Table Panel -->
-    <div class="card" style="height:320px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-table"></div>
-
-    <!-- 7. Alert List Panel -->
-    <div class="card" style="height:320px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-alertlist"></div>
-
-    <!-- 8. Heatmap Panel -->
-    <div class="card" style="grid-column: 1 / -1; height:340px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; overflow:hidden;" id="panel-heatmap"></div>
-
-  </div>
-</div>
-
+{% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   // 1. Stat Panel
@@ -72,10 +61,10 @@ document.addEventListener("DOMContentLoaded", function () {
     "barGauge",
     document.getElementById("panel-bargauge"),
     [
-      { name: "HP Flow E52645 (مشکی)", value: 85, color: "#00e676" },
-      { name: "Toshiba 2555C (زرد)", value: 24, color: "#ffd740" },
-      { name: "Canon MF240 (مشکی)", value: 8, color: "#ff3d3d" },
-      { name: "Brother MFC-8510 (درام)", value: 92, color: "#00d4ff" },
+      { name: "HP Flow E52645 (مشکی)", value: 85, color: "#73bf69" },
+      { name: "Toshiba 2555C (زرد)", value: 24, color: "#f2cc0c" },
+      { name: "Canon MF240 (مشکی)", value: 8, color: "#f2495c" },
+      { name: "Brother MFC-8510 (درام)", value: 92, color: "#5794f2" },
     ],
     { title: "سطح تونر کارتریج‌های بحرانی", unit: "%" }
   );
@@ -85,9 +74,9 @@ document.addEventListener("DOMContentLoaded", function () {
     "piechart",
     document.getElementById("panel-pie"),
     [
-      { name: "چاپ تک‌رنگ (A4)", value: 34200, itemStyle: { color: "#00d4ff" } },
+      { name: "چاپ تک‌رنگ (A4)", value: 34200, itemStyle: { color: "#5794f2" } },
       { name: "چاپ رنگی (A4)", value: 11400, itemStyle: { color: "#ea80fc" } },
-      { name: "چاپ نقشه‌کشی (A3)", value: 3320, itemStyle: { color: "#ffd740" } },
+      { name: "چاپ نقشه‌کشی (A3)", value: 3320, itemStyle: { color: "#f2cc0c" } },
     ],
     { title: "توزیع حجم چاپ بر اساس نوع و قطع", donut: true }
   );

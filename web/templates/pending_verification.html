@@ -2,25 +2,24 @@
   @file:         web/templates/pending_verification.html
   @brief:        Page shown while an account waits for verification.
   @details:      Responsibilities: Explain the pending state to the user.
-  @dependencies: template base.html
-  @notes:        None.
+  @dependencies: template base.html, macros _ui.html
+  @notes:        Single-column auth shell variant.
 #}
 
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
-{% block title %}در انتظار تأیید{% endblock %}
+{% block title %}در انتظار تأیید | Multi Printer Monitoring{% endblock %}
 
 {% block content %}
-<main class="auth-page">
-  <section class="auth-shell single-col">
-    <div class="auth-card wide-card">
-      <h2>حساب شما در انتظار تأیید است</h2>
-      <p class="auth-note">تا زمانی که ادمین حساب شما را تأیید نکند، فقط می‌توانید این صفحه و خروج را ببینید.</p>
-      <div class="auth-alert warning">حساب شما در انتظار تأیید ادمین است.</div>
-      <div class="auth-links" style="margin-top:18px">
-        <a class="btn btn-red" href="{{ url_for('auth.logout') }}">خروج</a>
-      </div>
+{{ ui.auth_start(single=True) }}
+  {{ ui.auth_card_start('حساب شما در انتظار تأیید است') }}
+    <p class="ui-auth__note">تا زمانی که ادمین حساب شما را تأیید نکند، فقط می‌توانید این صفحه و خروج را ببینید.</p>
+    {{ ui.alert('حساب شما در انتظار تأیید ادمین است.', 'warn') }}
+    {{ ui.flashes() }}
+    <div class="ui-row">
+      <a class="ui-btn ui-btn--danger" href="{{ url_for('auth.logout') }}">خروج از حساب</a>
     </div>
-  </section>
-</main>
+  {{ ui.auth_card_end() }}
+{{ ui.auth_end() }}
 {% endblock %}

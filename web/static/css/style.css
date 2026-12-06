@@ -121,16 +121,6 @@ html.light .sb-overview.active .sb-ov-label {
   color: #ffffff !important;
 }
 
-html.light .topbar-dropdown-user {
-  background: var(--dark-teal) !important;
-  border-bottom: 2px solid #00d4ff !important;
-}
-html.light .topbar-dropdown-user .user-name {
-  color: #ffffff !important;
-}
-html.light .topbar-dropdown-user .user-role {
-  color: rgba(255, 255, 255, 0.8) !important;
-}
 
 /* ─── Use of cyan indicator color ─── */
 html.light .section-title {
@@ -200,9 +190,6 @@ html.light .sb-ov-badge {
   color: var(--text2);
   border-color: var(--border);
 }
-html.light .topbar-dropdown-divider {
-  background: #f1f3f5;
-}
 
 /* The buttons inside the top bar should always have a light style because the top bar is dark */
 .topbar .btn-cyan {
@@ -225,7 +212,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 ) {
   scrollbar-width: auto;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -240,7 +227,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 )::-webkit-scrollbar {
   width: 12px;
   height: 12px;
@@ -255,7 +242,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 )::-webkit-scrollbar-track {
   background: var(--scrollbar-track);
   border: 1px solid var(--border);
@@ -271,7 +258,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 )::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, var(--scrollbar-thumb), color-mix(in srgb, var(--scrollbar-thumb) 75%, #000 25%));
   border: 2px solid var(--scrollbar-track);
@@ -288,7 +275,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 )::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(180deg, var(--scrollbar-thumb-hover), color-mix(in srgb, var(--scrollbar-thumb-hover) 75%, #000 25%));
 }
@@ -302,7 +289,7 @@ html.light .topbar-dropdown-divider {
   #office-subnets-editor,
   .users-table-wrap,
   .dropdown-menu,
-  .topbar-dropdown
+  .ui-menu
 )::-webkit-scrollbar-thumb:active {
   background: linear-gradient(180deg, var(--scrollbar-thumb-active), color-mix(in srgb, var(--scrollbar-thumb-active) 75%, #000 25%));
 }
@@ -1313,111 +1300,10 @@ html.light .dropdown-item:hover {
   width: 18px;
   height: 18px;
 }
-.topbar-dropdown {
-  display: none;
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
-  width: 240px;
-  background: var(--bg2);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
-  overflow: hidden;
-  z-index: 300;
-  animation: dropdownIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-html.light .topbar-dropdown {
-  box-shadow: 0 10px 30px rgba(0,0,0,0.1);
-}
-.topbar-more.open .topbar-dropdown {
-  display: block;
-}
-@keyframes dropdownIn {
-  from { opacity: 0; transform: translateY(-10px) scale(0.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.topbar-dropdown-user {
-  padding: 16px;
+/* The menu itself is the ui-menu component (css/ui/components.css); this file only
+   owns the hook, because dashboard.js toggles .open on the .topbar-more wrapper. */
+.topbar-more.open .ui-menu {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--bg3);
-}
-.user-avatar {
-  width: 40px;
-  height: 40px;
-  background: var(--cyan);
-  color: #fff;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 18px;
-  box-shadow: 0 4px 10px rgba(0,212,255,0.3);
-}
-.user-info {
-  display: flex;
-  flex-direction: column;
-}
-.user-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text);
-}
-.user-role {
-  font-size: 11px;
-  color: var(--text2);
-}
-.topbar-dropdown-divider {
-  height: 1px;
-  background: var(--border);
-}
-.topbar-dropdown-group {
-  padding: 6px;
-}
-.topbar-dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  background: none;
-  border: none;
-  border-radius: 10px;
-  color: var(--text);
-  font-family: var(--sans);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-  text-align: right;
-  text-decoration: none;
-}
-.topbar-dropdown-item:hover {
-  background: var(--bg4);
-  color: var(--text);
-  transform: translateX(-4px);
-}
-html.light .topbar-dropdown-item {
-  color: #1e293b;
-}
-html.light .topbar-dropdown-item:hover {
-  background: rgba(0, 212, 255, 0.1);
-  color: var(--dark-teal);
-}
-.item-icon {
-  font-size: 16px;
-  width: 20px;
-  display: flex;
-  justify-content: center;
-}
-.topbar-dropdown-danger {
-  color: var(--red);
-}
-.topbar-dropdown-danger:hover {
-  background: rgba(255,61,61,0.08);
-  color: var(--red);
 }
 .sensor-card {
   text-align: center;
@@ -2505,13 +2391,13 @@ html.light .pg-dots {
 
 /* ─── accessibility and responsiveness fixes ─── */
 :where(a, button, [role="button"], input, select, textarea, .sb-item, .sb-overview,
-       .filter-btn, .dropdown-item, .topbar-dropdown-item):focus-visible {
+       .filter-btn, .dropdown-item, .ui-menu__item):focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
   border-radius: 6px;
 }
 
-.sb-item, .sb-overview, .filter-btn, .dropdown-item, .topbar-dropdown-item, .btn, .btn-icon {
+.sb-item, .sb-overview, .filter-btn, .dropdown-item, .ui-menu__item, .btn, .btn-icon {
   min-height: 32px;
 }
 
@@ -2538,7 +2424,7 @@ html.light .pg-dots {
     gap: 4px;
     padding: 4px;
   }
-  .btn, .btn-icon, .sb-item, .topbar-dropdown-item {
+  .btn, .btn-icon, .sb-item, .ui-menu__item {
     min-height: 44px;
   }
 }
@@ -2565,52 +2451,7 @@ html.light .pg-dots {
 }
 
 
-/* ═══ Fix the top bar pop-up menu (readability in light theme) ═══ */
-.topbar-dropdown {
-  background: var(--bg2);
-  border: 1px solid color-mix(in srgb, #00d4ff 35%, var(--border));
-}
-.topbar-dropdown-user {
-  background: linear-gradient(135deg, #0086a7, #00587a);
-  border-bottom: 2px solid #00d4ff;
-}
-.topbar-dropdown .user-name { color: #ffffff !important; }
-.topbar-dropdown .user-role { color: rgba(255,255,255,.85) !important; }
-.topbar-dropdown .user-avatar {
-  background: rgba(255,255,255,.16);
-  border: 1px solid rgba(0,212,255,.6);
-  color: #ffffff !important;
-}
-.topbar-dropdown .topbar-dropdown-item,
-.topbar-dropdown .topbar-dropdown-item .item-text,
-.topbar-dropdown .topbar-dropdown-item .item-icon {
-  color: var(--text) !important;
-}
-.topbar-dropdown .topbar-dropdown-item:hover {
-  background: color-mix(in srgb, #00d4ff 12%, transparent);
-  color: #0086a7 !important;
-}
-.topbar-dropdown .topbar-dropdown-item:hover .item-text,
-.topbar-dropdown .topbar-dropdown-item:hover .item-icon {
-  color: #0086a7 !important;
-}
-html.light .topbar-dropdown .topbar-dropdown-item:hover,
-html.light .topbar-dropdown .topbar-dropdown-item:hover .item-text,
-html.light .topbar-dropdown .topbar-dropdown-item:hover .item-icon {
-  color: #00587a !important;
-}
-.topbar-dropdown .topbar-dropdown-danger,
-.topbar-dropdown .topbar-dropdown-danger .item-text,
-.topbar-dropdown .topbar-dropdown-danger .item-icon {
-  color: var(--red) !important;
-}
-.topbar-dropdown .topbar-dropdown-danger:hover,
-.topbar-dropdown .topbar-dropdown-danger:hover .item-text,
-.topbar-dropdown .topbar-dropdown-danger:hover .item-icon {
-  background: rgba(255,61,61,.10);
-  color: var(--red) !important;
-}
-.topbar-dropdown-divider { background: color-mix(in srgb, #00d4ff 25%, var(--border)); }
+
 
 /* ═══ Decrease the whiteness of the bright theme: Saiyan tint on boxes and cards ═══ */
 html.light {

@@ -1,0 +1,104 @@
+/*
+ * @file:   web/static/css/ui/legacy-bridge.css
+ * @brief:  Re-skins the legacy style.css component families (buttons, cards, tables, forms, modals,
+ *          auth pages, sidebar, tour popups) with the glass-lite tokens — no template changes needed.
+ * @notes:  Load order: style.css → tokens.css → components.css → legacy-bridge.css.
+ *          Rules are grouped per component family; delete a group once that family has been
+ *          migrated to the ui-* components.
+ */
+
+/* ───────── 1. Typography: UI chrome = sans, only code-like values stay mono ───────── */
+:root { --mono: var(--ui-font); }
+.oc-ip, .access-url, .alert-code, .discover-ip, .bulk-textarea, .bulk-result-row, .oc-counter-val, .stat-value, .stat-total-value,
+.ctr-val, .supply-stat-val, .ug-kpi-value, .ps-big, .info-value code, pre, code, kbd { font-family: var(--ui-mono); }
+.form-label, .filter-btn, .btn, .btn-sm, .modal-tab, .stats-title, .stats-badge, .oc-pill, .sb-ov-badge { letter-spacing: 0; text-transform: none; }
+
+/* ───────── 2. Buttons ───────── */
+.btn { font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: var(--ui-radius-sm); background: var(--ui-inset); color: var(--ui-text); border-color: var(--ui-line); }
+.btn:hover { border-color: var(--ui-info); }
+.btn:focus-visible, .filter-btn:focus-visible, .pg-btn:focus-visible { outline: 2px solid var(--ui-info); outline-offset: 1px; }
+.btn-cyan,  .btn-edit   { background: color-mix(in srgb, var(--ui-info) 12%, transparent);       border-color: color-mix(in srgb, var(--ui-info) 40%, transparent);       color: var(--ui-info); }
+.btn-green              { background: color-mix(in srgb, var(--ui-ok) 12%, transparent);         border-color: color-mix(in srgb, var(--ui-ok) 40%, transparent);         color: var(--ui-ok); }
+.btn-orange             { background: color-mix(in srgb, var(--ui-series-a) 12%, transparent);   border-color: color-mix(in srgb, var(--ui-series-a) 40%, transparent);   color: var(--ui-series-a); }
+.btn-yellow             { background: color-mix(in srgb, var(--ui-warn) 12%, transparent);       border-color: color-mix(in srgb, var(--ui-warn) 40%, transparent);       color: var(--ui-warn); }
+.btn-purple             { background: color-mix(in srgb, var(--ui-info) 12%, transparent);       border-color: color-mix(in srgb, var(--ui-info) 40%, transparent);       color: var(--ui-info); }
+.btn-cyan:hover, .btn-edit:hover, .btn-purple:hover { background: color-mix(in srgb, var(--ui-info) 22%, transparent); border-color: var(--ui-info); }
+.btn-green:hover  { background: color-mix(in srgb, var(--ui-ok) 22%, transparent);       border-color: var(--ui-ok); }
+.btn-orange:hover { background: color-mix(in srgb, var(--ui-series-a) 22%, transparent); border-color: var(--ui-series-a); }
+.btn-yellow:hover { background: color-mix(in srgb, var(--ui-warn) 22%, transparent);     border-color: var(--ui-warn); }
+.btn-secondary, .btn-ghost { background: var(--ui-inset); border-color: var(--ui-line); color: var(--ui-muted); }
+.btn-secondary:hover, .btn-ghost:hover { color: var(--ui-text); border-color: var(--ui-line-strong); background: var(--ui-inset); }
+.btn-sm { border-radius: var(--ui-radius-sm); font-size: 11px; }
+.btn-sm:hover { border-color: var(--ui-info); background: color-mix(in srgb, var(--ui-info) 12%, transparent); color: var(--ui-info); }
+.btn-google { background: var(--ui-inset); border: 1px solid var(--ui-line); color: var(--ui-text); }
+.btn-google:hover, .btn-google.btn-loading { background: color-mix(in srgb, var(--ui-info) 14%, transparent); border-color: var(--ui-info); }
+
+/* ───────── 3. Forms ───────── */
+.form-input, .auth-form input, .users-page input, .users-page select, .users-page textarea,
+input[type=text], input[type=password], input[type=email], input[type=search], input[type=number], input[type=date], input[type=datetime-local], select, textarea {
+  background: var(--ui-inset); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); color: var(--ui-text); }
+.form-input:focus, .auth-form input:focus, input:focus, select:focus, textarea:focus { border-color: var(--ui-info); outline: none; }
+.form-label { font-size: 12px; color: var(--ui-muted); }
+.filter-btn { border-radius: var(--ui-radius-sm); background: var(--ui-inset); border-color: var(--ui-line); color: var(--ui-muted); font-size: 12px; }
+.filter-btn.active { border-color: var(--ui-info); color: var(--ui-info); background: color-mix(in srgb, var(--ui-info) 12%, transparent); }
+.pg-btn { border-radius: var(--ui-radius-sm); background: var(--ui-inset); border-color: var(--ui-line); }
+
+/* ───────── 4. Cards / panels (legacy families) ───────── */
+.overview-card, .stats-card, .supply-card, .offline-banner, .access-card, .wide-card, .ug-kpi {
+  background: var(--ui-panel); border-color: var(--ui-line); border-radius: var(--ui-radius);
+  box-shadow: inset 0 1px 0 var(--ui-hl); -webkit-backdrop-filter: blur(var(--ui-blur)); backdrop-filter: blur(var(--ui-blur)); }
+.overview-card:hover, .stats-card:hover, .supply-card:hover { border-color: var(--ui-line-strong); box-shadow: inset 0 1px 0 var(--ui-hl); transform: none; }
+.overview-card.sensor-banner, html.light .overview-card.sensor-banner { background: var(--ui-panel) !important; border: 1px solid var(--ui-line) !important; border-top: 2px solid var(--ui-series-a) !important; box-shadow: inset 0 1px 0 var(--ui-hl) !important; }
+.overview-card.sensor-banner::before { background: none !important; }
+.overview-card.sortable-fallback, .overview-card.sortable-drag, html.light .overview-card.sortable-fallback, html.light .overview-card.sortable-drag { background: var(--ui-panel-solid) !important; }
+.overview-card.sortable-ghost, html.light .overview-card.sortable-ghost { background: transparent !important; outline: 2px dashed var(--ui-info); outline-offset: -2px; }
+.bar-ok  { background: var(--ui-ok); }  .bar-med { background: var(--ui-info); }  .bar-low { background: var(--ui-warn); }
+#cfill { background: var(--ui-info); }
+
+/* ───────── 5. Tables ───────── */
+.log-table th, .users-table th, html.light .log-table thead th, html.light .users-table thead th { background: var(--ui-th) !important; color: var(--ui-muted) !important; font-weight: 400; border-color: var(--ui-line); }
+.log-table td, .users-table td { border-color: var(--ui-line); }
+.log-table tbody tr:hover, .users-table tbody tr:hover { background: var(--ui-head); }
+
+/* ───────── 6. Topbar / sidebar / dropdowns ───────── */
+.topbar { border-bottom-color: var(--ui-line); color: #d8d9da; }
+.topbar .logo { font-family: var(--ui-font); letter-spacing: 0; }
+.sidebar { background: var(--ui-panel); border-left-color: var(--ui-line); -webkit-backdrop-filter: blur(var(--ui-blur)); backdrop-filter: blur(var(--ui-blur)); }
+.topbar-dropdown { background: var(--ui-panel-solid); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.topbar-dropdown-user { background: var(--ui-head) !important; color: var(--ui-text); border-bottom: 1px solid var(--ui-line); }
+.topbar-dropdown-item:hover { background: var(--ui-head); }
+
+/* ───────── 7. Modals / toasts / tour popups ───────── */
+.modal-overlay, .ev-modal-overlay { background: rgba(0, 0, 0, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.modal, .users-modal, .ev-modal { background: var(--ui-panel-solid); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); }
+.modal-tab { border-radius: var(--ui-radius-sm) var(--ui-radius-sm) 0 0; }
+.modal-tab.active { color: var(--ui-info); border-color: var(--ui-info); }
+#toast { border-radius: var(--ui-radius-sm); }
+.shepherd-element.shepherd-theme-printguard { background: var(--ui-panel-solid); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); color: var(--ui-text); box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.shepherd-theme-printguard .shepherd-text, .shepherd-theme-printguard .shepherd-content { color: var(--ui-text); background: transparent; }
+.shepherd-theme-printguard .shepherd-button { border-radius: var(--ui-radius-sm); font-family: var(--ui-font); }
+.shepherd-theme-printguard .shepherd-button:not(.shepherd-button-secondary) { background: var(--ui-info); border-color: var(--ui-info); color: #fff; }
+
+/* ───────── 8. Auth pages (login/register/forgot/reset/contact) ───────── */
+.auth-page, .users-page { background: transparent !important; }
+.auth-hero, .auth-card { background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); box-shadow: inset 0 1px 0 var(--ui-hl); -webkit-backdrop-filter: blur(var(--ui-blur)); backdrop-filter: blur(var(--ui-blur)); }
+.auth-badge { background: color-mix(in srgb, var(--ui-info) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ui-info) 35%, transparent); color: var(--ui-info); border-radius: var(--ui-radius-sm); }
+.auth-submit { background: color-mix(in srgb, var(--ui-info) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ui-info) 45%, transparent); color: var(--ui-info); border-radius: var(--ui-radius-sm); font-weight: 600; }
+.auth-submit:hover { background: color-mix(in srgb, var(--ui-info) 28%, transparent); }
+.auth-links a { color: var(--ui-info); }
+.auth-alert { border-radius: var(--ui-radius-sm); }
+.auth-alert.success { background: color-mix(in srgb, var(--ui-ok) 12%, transparent);  border-color: color-mix(in srgb, var(--ui-ok) 40%, transparent);  color: var(--ui-ok); }
+.auth-alert.error   { background: color-mix(in srgb, var(--ui-bad) 12%, transparent); border-color: color-mix(in srgb, var(--ui-bad) 40%, transparent); color: var(--ui-bad); }
+
+/* ───────── 9. Badges / chips / pills ───────── */
+.oc-pill, .stats-badge, .type-badge, .v2-badge, .toner-status-badge, .yield-chip, .users-full-access-badge, .supply-chip-hint { border-radius: var(--ui-radius-sm); }
+
+/* ───────── 10. Light-theme overrides (style.css has higher-specificity html.light rules) ───────── */
+html.light .btn-cyan, html.light .btn-edit, html.light .btn-purple, html.light .auth-submit, html.light .btn-google {
+  background: color-mix(in srgb, var(--ui-info) 12%, transparent); color: var(--ui-info);
+  border-color: color-mix(in srgb, var(--ui-info) 40%, transparent); }
+html.light .btn-cyan:hover, html.light .btn-edit:hover, html.light .btn-purple:hover, html.light .auth-submit:hover, html.light .btn-google:hover {
+  background: color-mix(in srgb, var(--ui-info) 22%, transparent); color: var(--ui-info); }
+html.light .overview-card, html.light .stats-card, html.light .supply-card, html.light .auth-hero, html.light .auth-card {
+  background: var(--ui-panel); border-color: var(--ui-line); }
+html.light .filter-btn.active { color: var(--ui-info); border-color: var(--ui-info); background: color-mix(in srgb, var(--ui-info) 12%, transparent); }

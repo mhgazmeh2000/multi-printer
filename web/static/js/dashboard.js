@@ -1468,7 +1468,7 @@ async function loadSensorSeriesChart(ip, el, opts = {}) {
   });
   const option = {
     animation: !silent,
-    color: ['#00d4ff', '#64b5f6'],
+    color: ['#ff9830', '#5794f2'],
     grid: { top: 48, left: 14, right: 14, bottom: 76, containLabel: true },
     legend: { top: 4, data: ['دما (°C)', 'رطوبت (%)'] },
     toolbox: { right: 8, top: 0, feature: { restore: {}, saveAsImage: { name: `sensor-${ip}` } } },
@@ -3829,8 +3829,8 @@ async function loadPrinterDailyChart(ip) {
             {
               label: 'میانگین دما (°C)',
               data: temps,
-              borderColor: '#00d4ff',
-              backgroundColor: 'rgba(0,212,255,0.12)',
+              borderColor: '#ff9830',
+              backgroundColor: 'rgba(255,152,48,0.12)',
               tension: 0.35,
               spanGaps: true,
               yAxisID: 'yTemp'
@@ -3838,8 +3838,8 @@ async function loadPrinterDailyChart(ip) {
             {
               label: 'میانگین رطوبت (%)',
               data: hums,
-              borderColor: '#64b5f6',
-              backgroundColor: 'rgba(100,181,246,0.10)',
+              borderColor: '#5794f2',
+              backgroundColor: 'rgba(87,148,242,0.10)',
               tension: 0.35,
               spanGaps: true,
               yAxisID: 'yHum'
@@ -3850,12 +3850,12 @@ async function loadPrinterDailyChart(ip) {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { labels: { color: '#c8d1e5', font: { family: 'Noto Sans Arabic', size: 11 } } },
+            legend: { labels: { color: '#a3adbb', font: { family: 'Noto Sans Arabic', size: 11 } } },
             tooltip: {
-              backgroundColor: 'rgba(20, 23, 32, 0.95)',
-              titleColor: '#00d4ff',
-              bodyColor: '#e4e8f0',
-              borderColor: '#2a3248',
+              backgroundColor: 'rgba(11,12,15,0.92)',
+              titleColor: '#ff9830',
+              bodyColor: '#d8d9da',
+              borderColor: 'rgba(255,255,255,0.14)',
               borderWidth: 1,
               callbacks: {
                 label: function(context) {
@@ -3866,9 +3866,9 @@ async function loadPrinterDailyChart(ip) {
             }
           },
           scales: {
-            yTemp: { type: 'linear', position: 'left', grid: { color: 'rgba(42,50,72,.35)' }, ticks: { color: '#00d4ff' } },
-            yHum: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#64b5f6' } },
-            x: { grid: { display: false }, ticks: { color: '#7b86a0', maxRotation: 45, minRotation: 45 } }
+            yTemp: { type: 'linear', position: 'left', grid: { color: 'rgba(255,255,255,.08)' }, ticks: { color: '#ff9830' } },
+            yHum: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#5794f2' } },
+            x: { grid: { display: false }, ticks: { color: '#7f8896', maxRotation: 45, minRotation: 45 } }
           }
         }
       });
@@ -3897,10 +3897,10 @@ async function loadPrinterDailyChart(ip) {
           datasets: [{
             label: 'تعداد صفحات چاپ شده',
             data: data.totals,
-            backgroundColor: 'rgba(0,212,255,0.6)',
-            borderColor: '#00d4ff',
+            backgroundColor: 'rgba(87,148,242,0.6)',
+            borderColor: '#5794f2',
             borderWidth: 2,
-            borderRadius: 6
+            borderRadius: 4
           }]
         },
         options: {
@@ -3909,10 +3909,10 @@ async function loadPrinterDailyChart(ip) {
           plugins: {
             legend: { display: false },
             tooltip: {
-              backgroundColor: 'rgba(20, 23, 32, 0.95)',
-              titleColor: '#00d4ff',
-              bodyColor: '#e4e8f0',
-              borderColor: '#2a3248',
+              backgroundColor: 'rgba(11,12,15,0.92)',
+              titleColor: '#5794f2',
+              bodyColor: '#d8d9da',
+              borderColor: 'rgba(255,255,255,0.14)',
               borderWidth: 1,
               padding: 12,
               displayColors: false,

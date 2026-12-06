@@ -45,6 +45,17 @@ def index():
     return render_template("dashboard.html", poll_interval=POLL_INTERVAL, username=username)
 
 
+@bp.route('/sensors')
+def sensors_page():
+    """Sensor monitoring dashboard (glass-lite UI; data comes from /api/printers, /api/stats/sensor/daily, /api/scan/oids/<ip>)."""
+    if not current_user.is_authenticated:
+        return redirect(url_for("auth.login"))
+    if not current_user.is_verified:
+        return render_template("pending_verification.html", load_dashboard_scripts=False)
+    return render_template("sensors.html", poll_interval=POLL_INTERVAL, username=current_user.username,
+                           load_dashboard_scripts=False)
+
+
 @bp.route('/dashboards/preview-panels')
 def preview_panels():
     """Showcase & interactive verification of the 8 base ECharts panels (Phase J.1)."""

@@ -1,63 +1,68 @@
 {#
   @file:         web/templates/register.html
   @brief:        Registration page.
-  @details:      Responsibilities: Render the sign-up form.
-  @dependencies: template base.html
-  @notes:        None.
+  @details:      Responsibilities: Render the sign-up form inside the shared auth shell.
+  @dependencies: template base.html, macros _ui.html
+  @notes:        Field names are part of the auth contract; do not rename.
 #}
 
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}ثبت‌نام | Multi Printer Monitoring{% endblock %}
 
 {% block content %}
-<main class="auth-page">
-  <section class="auth-shell">
-    <div class="auth-hero">
-      <div class="auth-badge">Create Account</div>
-      <h1>ایجاد حساب جدید</h1>
-      <p>برای دسترسی به داشبورد و APIها یک حساب کاربری بسازید.</p>
-    </div>
+{{ ui.auth_start() }}
+  {{ ui.auth_hero(
+       badge_label='Create Account',
+       title='ایجاد حساب جدید',
+       text='برای دسترسی به داشبورد و APIها یک حساب کاربری بسازید.',
+       points=['نام کاربری انگلیسی', 'تأیید حساب توسط ادمین', 'دسترسی بر اساس دفتر و ماژول']) }}
 
-    <div class="auth-card">
-      <h2>ثبت‌نام</h2>
-      {% if error %}<div class="auth-alert error">{{ error }}</div>{% endif %}
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          {% for category, message in messages %}
-            <div class="auth-alert {{ category }}">{{ message }}</div>
-          {% endfor %}
-        {% endif %}
-      {% endwith %}
-      <form method="post" class="auth-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>نام کاربری</label>
-        <input class="form-input" type="text" name="username" placeholder="mohsen" required>
+  {{ ui.auth_card_start('ثبت‌نام') }}
+    {% if error %}{{ ui.alert(error, 'danger') }}{% endif %}
+    {{ ui.flashes() }}
 
-        <label>ایمیل</label>
-        <input class="form-input" type="email" name="email" placeholder="user@example.com" required>
+    <form method="post" class="ui-auth__form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <label>رمز عبور</label>
-        <input class="form-input" type="password" name="password" required>
-
-        <label>تکرار رمز عبور</label>
-        <input class="form-input" type="password" name="confirm_password" required>
-
-        {% if admin_setup_token_required %}
-        <label>توکن راه‌اندازی ادمین</label>
-        <input class="form-input" type="password" name="admin_setup_token"
-               placeholder="ADMIN_SETUP_TOKEN" autocomplete="off" required>
-        {% endif %}
-
-        {% if captcha_enabled %}{% include "_captcha_widget.html" %}{% endif %}
-
-        <button class="btn btn-cyan auth-submit" type="submit">ثبت‌نام</button>
-      </form>
-
-      <div class="auth-links">
-        <a href="{{ url_for('auth.login') }}">بازگشت به ورود</a>
+      <div class="ui-field">
+        <label class="ui-label" for="register-username">نام کاربری</label>
+        <input id="register-username" class="ui-input" type="text" name="username" placeholder="mohsen" required>
       </div>
+
+      <div class="ui-field">
+        <label class="ui-label" for="register-email">ایمیل</label>
+        <input id="register-email" class="ui-input" type="email" name="email" placeholder="user@example.com" required>
+      </div>
+
+      <div class="ui-field">
+        <label class="ui-label" for="register-password">رمز عبور</label>
+        <input id="register-password" class="ui-input" type="password" name="password" autocomplete="new-password" required>
+      </div>
+
+      <div class="ui-field">
+        <label class="ui-label" for="register-password-confirm">تکرار رمز عبور</label>
+        <input id="register-password-confirm" class="ui-input" type="password" name="confirm_password"
+               autocomplete="new-password" required>
+      </div>
+
+      {% if admin_setup_token_required %}
+      <div class="ui-field">
+        <label class="ui-label" for="register-admin-token">توکن راه‌اندازی ادمین</label>
+        <input id="register-admin-token" class="ui-input" type="password" name="admin_setup_token"
+               placeholder="ADMIN_SETUP_TOKEN" autocomplete="off" required>
+      </div>
+      {% endif %}
+
+      {% if captcha_enabled %}{% include "_captcha_widget.html" %}{% endif %}
+
+      <button class="ui-btn ui-btn--primary ui-btn--block" type="submit">ثبت‌نام</button>
+    </form>
+
+    <div class="ui-auth__links">
+      <a href="{{ url_for('auth.login') }}">بازگشت به ورود</a>
     </div>
-  </section>
-</main>
+  {{ ui.auth_card_end() }}
+{{ ui.auth_end() }}
 {% endblock %}

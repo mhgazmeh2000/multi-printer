@@ -1,296 +1,295 @@
+{#
+  @file:         web/templates/datasources.html
+  @brief:        Data source registry (PostgreSQL / REST / GitHub).
+  @details:      Responsibilities: Render the page shell, the add-source modal and the
+                 dynamic configuration fields; cards are built with DOM nodes.
+  @dependencies: template base.html, macros _ui.html, /api/datasources
+  @notes:        Components: ui-toolbar, ui-auto-grid, ui-panel, ui-modal, ui-field, ui-alert.
+#}
+
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}مدیریت منابع داده (Data Sources) - PrintGuard{% endblock %}
 
 {% block content %}
-<div style="padding: 24px 32px; max-width: 1400px; margin: 0 auto;">
-  
-  <!-- Header -->
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px;">
-    <div>
-      <h2 style="margin:0 0 6px; color:var(--text); font-size:22px; display:flex; align-items:center; gap:8px;">
-        <span>🔌</span> منابع داده سازمانی (Data Sources - فاز J.6/J.7)
-      </h2>
-      <div style="color:var(--text3); font-size:13px;">پیکربندی اتصالات پایگاه‌داده PostgreSQL، وب‌سرویس‌های REST و سنجه‌های مخازن GitHub</div>
+{{ ui.page_start() }}
+
+  {% call ui.toolbar('منابع داده سازمانی', 'پیکربندی اتصالات پایگاه‌داده PostgreSQL، وب‌سرویس‌های REST و سنجه‌های مخازن GitHub', '🔌') %}
+    <button class="ui-btn" type="button"
+            onclick="if(window.PrintGuardTours) window.PrintGuardTours.startDatasourceTour(true);"
+            title="راهنمای تعاملی منابع داده">راهنما 💡</button>
+    <a class="ui-btn" href="/dashboards">داشبوردها 📊</a>
+    {% if current_user.role == 'admin' %}
+    <button id="btn-new-ds" class="ui-btn ui-btn--success" type="button" onclick="openAddDsModal()">＋ افزودن منبع داده</button>
+    {% endif %}
+    <a class="ui-btn" href="/">پایش پرینترها 🖨</a>
+  {% endcall %}
+
+  {{ ui.content_start() }}
+    <div class="ui-empty" id="ds-loading">
+      <div class="ui-empty__icon" aria-hidden="true">⏳</div>
+      <div class="ui-empty__title">در حال دریافت منابع داده…</div>
     </div>
-    <div style="display:flex; gap:12px; align-items:center;">
-      <button class="btn btn-cyan" onclick="if(window.PrintGuardTours) window.PrintGuardTours.startDatasourceTour(true);" title="راهنمای تعاملی منابع داده">راهنما 💡</button>
-      <a href="/dashboards" class="btn" style="text-decoration:none;">داشبوردها 📊</a>
+
+    <div class="ui-empty" id="ds-empty" hidden>
+      <div class="ui-empty__icon" aria-hidden="true">🔌</div>
+      <div class="ui-empty__title">هیچ منبع داده‌ای هنوز تعریف نشده است</div>
+      <div class="ui-empty__hint">می‌توانید به PostgreSQL، REST API یا GitHub متصل شوید.</div>
       {% if current_user.role == 'admin' %}
-      <button id="btn-new-ds" class="btn btn-green" onclick="openAddDsModal()">＋ افزودن منبع داده</button>
+      <button class="ui-btn ui-btn--primary" type="button" onclick="openAddDsModal()">＋ اولین منبع داده را اضافه کنید</button>
       {% endif %}
-      <a href="/" class="btn" style="text-decoration:none;">پایش پرینترها 🖨</a>
-    </div>
-  </div>
-
-  <!-- Data Sources Grid -->
-  <div id="ds-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:20px;">
-    <div style="grid-column: 1 / -1; padding:40px; text-align:center; color:var(--text3);">در حال دریافت منابع داده...</div>
-  </div>
-
-</div>
-
-<!-- Modal: Add Data Source -->
-<div class="modal-overlay" id="modal-add-ds" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:9999; align-items:center; justify-content:center;">
-  <div class="card" style="width:560px; max-width:92%; max-height:85vh; overflow-y:auto; background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:24px; box-shadow:0 12px 36px rgba(0,0,0,0.6);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h3 style="margin:0; color:var(--text); font-size:18px;">🔌 افزودن منبع داده جدید</h3>
-      <button class="btn" style="padding:2px 8px;" onclick="closeAddDsModal()">×</button>
     </div>
 
-    <div style="margin-bottom:14px;">
-      <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:6px;">نوع منبع داده *</label>
-      <select id="ds-type-select" class="form-input" style="width:100%; box-sizing:border-box;" onchange="updateDsFormFields()">
+    <div id="ds-grid" class="ui-auto-grid" aria-live="polite"></div>
+    <div class="ui-alert ui-alert--danger" id="ds-error" hidden></div>
+  {{ ui.content_end() }}
+
+  {{ ui.modal_start('modal-add-ds', 'افزودن منبع داده جدید', 'نوع اتصال را انتخاب کنید؛ فیلدهای پیکربندی مطابق نوع منبع نمایش داده می‌شوند.', 'ui-modal--lg', close_hook='closeAddDsModal') }}
+    <div class="ui-field">
+      <label class="ui-label" for="ds-type-select">نوع منبع داده *</label>
+      <select id="ds-type-select" class="ui-select" onchange="updateDsFormFields()">
         <option value="postgresql">PostgreSQL (پایگاه‌داده رابطه‌ای)</option>
         <option value="rest">REST API (وب‌سرویس JSON)</option>
         <option value="github">GitHub Metrics (مخزن کد)</option>
       </select>
     </div>
 
-    <div style="margin-bottom:14px;">
-      <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:6px;">نام نمایشی *</label>
-      <input type="text" id="ds-name-input" class="form-input" style="width:100%; box-sizing:border-box;" placeholder="مثال: دیتابیس انبار / API منابع انسانی" />
+    <div class="ui-field">
+      <label class="ui-label" for="ds-name-input">نام نمایشی *</label>
+      <input type="text" id="ds-name-input" class="ui-input" placeholder="مثال: دیتابیس انبار / API منابع انسانی">
     </div>
 
-    <!-- Dynamic Fields Container -->
-    <div id="ds-dynamic-fields" style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:16px;">
-      <!-- Populated via JS -->
-    </div>
+    <div id="ds-dynamic-fields" class="ui-fieldset"></div>
+  {% call ui.modal_end('انصراف', 'closeAddDsModal') %}
+    <span id="ds-test-status" class="ui-status ui-spacer" aria-live="polite"></span>
+    <button class="ui-btn ui-btn--success" type="button" onclick="submitCreateDataSource()">ثبت و اتصال</button>
+  {% endcall %}
 
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
-      <span id="ds-test-status" style="font-size:12px;"></span>
-      <div style="display:flex; gap:10px;">
-        <button class="btn" onclick="closeAddDsModal()">انصراف</button>
-        <button class="btn btn-green" onclick="submitCreateDataSource()">ثبت و اتصال</button>
-      </div>
-    </div>
-  </div>
-</div>
+{{ ui.page_end() }}
+{% endblock %}
 
+{% block scripts %}
 <script>
 let availableDrivers = [];
 const canManageDataSources = {{ (current_user.role == 'admin') | tojson }};
-function dsEscape(value) {
-  return String(value == null ? '' : value).replace(/[&<>"']/g,
-    char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+const dsRoot = {
+  grid: document.getElementById('ds-grid'),
+  loading: document.getElementById('ds-loading'),
+  empty: document.getElementById('ds-empty'),
+  error: document.getElementById('ds-error'),
+};
+
+function setDsError(message) {
+  dsRoot.error.hidden = !message;
+  dsRoot.error.textContent = message || '';
+}
+
+function dsIcon(type) {
+  return type === 'postgresql' ? '🐘' : type === 'github' ? '🐙' : '🌐';
+}
+
+function buildDataSourceCard(source) {
+  const card = document.createElement('article');
+  card.className = 'ui-panel';
+
+  const head = document.createElement('header');
+  head.className = 'ui-panel__head';
+  const icon = document.createElement('span');
+  icon.className = 'ui-toolbar__icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = dsIcon(source.type);
+  const title = document.createElement('h3');
+  title.className = 'ui-panel__title';
+  title.textContent = source.name;
+  const typeBadge = document.createElement('span');
+  typeBadge.className = 'ui-badge ' + (source.is_default ? 'ui-badge--info' : 'ui-badge--neutral');
+  typeBadge.textContent = source.type;
+  head.append(icon, title, typeBadge);
+
+  const body = document.createElement('div');
+  body.className = 'ui-panel__body ui-stack ui-stack--tight';
+  const uid = document.createElement('div');
+  uid.className = 'ui-text-xs ui-mono ui-ltr ui-truncate';
+  uid.textContent = 'UID: ' + source.uid;
+  body.append(uid);
+
+  const foot = document.createElement('footer');
+  foot.className = 'ui-panel__foot';
+  if (canManageDataSources) {
+    const test = document.createElement('button');
+    test.type = 'button';
+    test.className = 'ui-btn ui-btn--sm';
+    test.textContent = '⚡ تست اتصال';
+    test.addEventListener('click', () => testDs(source.uid, test));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ui-btn ui-btn--danger ui-btn--sm ui-spacer';
+    remove.textContent = 'حذف';
+    remove.addEventListener('click', () => deleteDs(source.uid));
+    foot.append(test, remove);
+  }
+
+  card.append(head, body, foot);
+  return card;
 }
 
 async function loadDataSources() {
-  const grid = document.getElementById("ds-grid");
+  setDsError('');
+  dsRoot.loading.hidden = false;
+  dsRoot.empty.hidden = true;
   try {
-    const res = await fetch("/api/datasources");
-    if (!res.ok) throw new Error("خطا در بارگذاری منابع داده");
+    const res = await fetch('/api/datasources');
+    if (!res.ok) throw new Error('خطا در بارگذاری منابع داده');
     const data = await res.json();
     const items = data.datasources || [];
-
-    if (items.length === 0) {
-      grid.innerHTML = `
-        <div style="grid-column: 1 / -1; padding:60px; text-align:center; background:var(--bg2); border:1px dashed var(--border); border-radius:12px;">
-          <div style="font-size:36px; margin-bottom:10px;">🔌</div>
-          <div style="color:var(--text); font-weight:600; font-size:16px;">هیچ منبع داده‌ای هنوز تعریف نشده است</div>
-          <div style="color:var(--text3); font-size:13px; margin:8px 0 18px;">می‌توانید به PostgreSQL، REST API یا GitHub متصل شوید.</div>
-          ${canManageDataSources ? '<button class="btn btn-green" onclick="openAddDsModal()">＋ اولین منبع داده را اضافه کنید</button>' : ''}
-        </div>
-      `;
-      return;
-    }
-
-    grid.innerHTML = "";
-    items.forEach(ds => {
-      const card = document.createElement("div");
-      card.className = "card";
-      card.style.cssText = "background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:18px; display:flex; flex-direction:column; justify-content:space-between; gap:14px;";
-
-      let icon = ds.type === 'postgresql' ? '🐘' : ds.type === 'github' ? '🐙' : '🌐';
-      card.innerHTML = `
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:20px;">${icon}</span>
-              <h4 style="margin:0; font-size:16px; color:var(--text);">${dsEscape(ds.name)}</h4>
-            </div>
-            <span class="pill ${ds.is_default ? 'p2' : 'p1'}">${dsEscape(ds.type)}</span>
-          </div>
-          <div style="font-size:11px; color:var(--text3); font-family:var(--mono); margin-top:4px;">UID: ${dsEscape(ds.uid)}</div>
-        </div>
-
-        <div style="border-top:1px solid rgba(255,255,255,0.05); padding-top:12px; display:flex; justify-content:space-between; align-items:center;">
-          ${canManageDataSources ? '<button class="btn btn-cyan" data-action="test">⚡ تست اتصال</button><button class="btn" data-action="delete">حذف</button>' : ''}
-        </div>
-      `;
-      card.querySelector('[data-action="test"]')?.addEventListener('click', event => testDs(ds.uid, event.currentTarget));
-      card.querySelector('[data-action="delete"]')?.addEventListener('click', () => deleteDs(ds.uid));
-      grid.appendChild(card);
-    });
+    dsRoot.loading.hidden = true;
+    dsRoot.grid.replaceChildren();
+    dsRoot.empty.hidden = items.length > 0;
+    items.forEach((item) => dsRoot.grid.appendChild(buildDataSourceCard(item)));
   } catch (err) {
-    grid.innerHTML = `<div style="grid-column: 1 / -1; color:var(--red); text-align:center;">${dsEscape(err.message)}</div>`;
+    dsRoot.loading.hidden = true;
+    setDsError(err.message);
   }
 }
 
 async function testDs(uid, btn) {
-  const origText = btn.textContent;
-  btn.textContent = "در حال تست...";
+  const originalText = btn.textContent;
+  btn.textContent = 'در حال تست...';
   btn.disabled = true;
   try {
-    const res = await fetch(`/api/datasources/${uid}/test`, {
-      method: "POST",
-      headers: { "X-CSRFToken": window.CSRF_TOKEN || "" }
-    });
+    const res = await apiFetch('/api/datasources/' + encodeURIComponent(uid) + '/test', { method: 'POST' });
     const data = await res.json();
-    if (res.ok && data.status === "ok") {
-      alert("✔ " + data.message);
-    } else {
-      alert("✘ " + (data.message || data.error || "خطا در تست اتصال"));
-    }
-  } catch (e) {
-    alert("✘ " + e.message);
-  } finally {
-    btn.textContent = origText;
-    btn.disabled = false;
-  }
+    setDsError(res.ok && data.status === 'ok' ? '' : (data.message || data.error || 'خطا در تست اتصال'));
+    if (res.ok && data.status === 'ok') alert('✔ ' + data.message);
+    else alert('✘ ' + (data.message || data.error || 'خطا در تست اتصال'));
+  } catch (e) { alert('✘ ' + e.message); }
+  finally { btn.textContent = originalText; btn.disabled = false; }
 }
 
 async function deleteDs(uid) {
-  if (!confirm("آیا از حذف این منبع داده اطمینان دارید؟")) return;
+  if (!confirm('آیا از حذف این منبع داده اطمینان دارید؟')) return;
   try {
-    const res = await fetch(`/api/datasources/${uid}`, {
-      method: "DELETE",
-      headers: { "X-CSRFToken": window.CSRF_TOKEN || "" }
-    });
-    if (!res.ok) throw new Error("حذف منبع داده ناموفق بود.");
+    const res = await apiFetch('/api/datasources/' + encodeURIComponent(uid), { method: 'DELETE' });
+    if (!res.ok) throw new Error('حذف منبع داده ناموفق بود.');
     loadDataSources();
-  } catch (e) {
-    alert(e.message);
-  }
+  } catch (e) { setDsError(e.message); }
 }
 
 function openAddDsModal() {
-  document.getElementById("modal-add-ds").style.display = "flex";
+  document.getElementById('modal-add-ds').style.display = 'flex';
   updateDsFormFields();
 }
 
 function closeAddDsModal() {
-  document.getElementById("modal-add-ds").style.display = "none";
+  document.getElementById('modal-add-ds').style.display = 'none';
+}
+
+/** Config field builder: one place that emits label + input, so every driver looks the same. */
+function dsField(label, id, { type = 'text', value = '', placeholder = '', wide = false } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ui-field';
+  if (wide) wrap.style.gridColumn = '1 / -1';
+  const lbl = document.createElement('label');
+  lbl.className = 'ui-label';
+  lbl.htmlFor = id;
+  lbl.textContent = label;
+  const input = document.createElement('input');
+  input.type = type;
+  input.id = id;
+  input.className = 'ui-input ui-ltr';
+  input.value = value;
+  if (placeholder) input.placeholder = placeholder;
+  wrap.append(lbl, input);
+  return wrap;
 }
 
 function updateDsFormFields() {
-  const type = document.getElementById("ds-type-select").value;
-  const container = document.getElementById("ds-dynamic-fields");
-  if (type === "postgresql") {
-    container.innerHTML = `
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Host</label>
-          <input type="text" id="cfg-host" class="form-input" value="127.0.0.1" style="width:100%; box-sizing:border-box;" />
-        </div>
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Port</label>
-          <input type="number" id="cfg-port" class="form-input" value="5432" style="width:100%; box-sizing:border-box;" />
-        </div>
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Database</label>
-          <input type="text" id="cfg-db" class="form-input" value="printguard" style="width:100%; box-sizing:border-box;" />
-        </div>
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">User</label>
-          <input type="text" id="cfg-user" class="form-input" value="printguard" style="width:100%; box-sizing:border-box;" />
-        </div>
-      </div>
-      <div>
-        <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Password</label>
-        <input type="password" id="cfg-pass" class="form-input" style="width:100%; box-sizing:border-box;" />
-      </div>
-    `;
-  } else if (type === "rest") {
-    container.innerHTML = `
-      <div style="margin-bottom:10px;">
-        <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Base URL *</label>
-        <input type="text" id="cfg-url" class="form-input" placeholder="https://api.example.com/v1" style="width:100%; box-sizing:border-box;" />
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Auth Type</label>
-          <select id="cfg-authtype" class="form-input" style="width:100%; box-sizing:border-box;">
-            <option value="none">None</option>
-            <option value="bearer">Bearer Token</option>
-            <option value="api_key">API Key Header</option>
-          </select>
-        </div>
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Token / Key</label>
-          <input type="password" id="cfg-token" class="form-input" style="width:100%; box-sizing:border-box;" />
-        </div>
-      </div>
-    `;
-  } else if (type === "github") {
-    container.innerHTML = `
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Owner (سازمان یا کاربر) *</label>
-          <input type="text" id="cfg-owner" class="form-input" placeholder="مثال: prometheus" style="width:100%; box-sizing:border-box;" />
-        </div>
-        <div>
-          <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Repository (نام مخزن) *</label>
-          <input type="text" id="cfg-repo" class="form-input" placeholder="مثال: snmp_exporter" style="width:100%; box-sizing:border-box;" />
-        </div>
-      </div>
-      <div>
-        <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px;">Personal Access Token (اختیاری)</label>
-        <input type="password" id="cfg-ghtoken" class="form-input" placeholder="جهت مخازن خصوصی یا افزایش سقف Rate-Limit" style="width:100%; box-sizing:border-box;" />
-      </div>
-    `;
+  const type = document.getElementById('ds-type-select').value;
+  const container = document.getElementById('ds-dynamic-fields');
+  container.replaceChildren();
+
+  const grid = document.createElement('div');
+  grid.className = 'ui-form-grid ui-form-grid--2';
+
+  if (type === 'postgresql') {
+    grid.append(
+      dsField('Host', 'cfg-host', { value: '127.0.0.1' }),
+      dsField('Port', 'cfg-port', { type: 'number', value: '5432' }),
+      dsField('Database', 'cfg-db', { value: 'printguard' }),
+      dsField('User', 'cfg-user', { value: 'printguard' }),
+      dsField('Password', 'cfg-pass', { type: 'password', wide: true }),
+    );
+  } else if (type === 'rest') {
+    const authWrap = document.createElement('div');
+    authWrap.className = 'ui-field';
+    const authLabel = document.createElement('label');
+    authLabel.className = 'ui-label';
+    authLabel.htmlFor = 'cfg-authtype';
+    authLabel.textContent = 'Auth Type';
+    const authSelect = document.createElement('select');
+    authSelect.id = 'cfg-authtype';
+    authSelect.className = 'ui-select ui-ltr';
+    [['none', 'None'], ['bearer', 'Bearer Token'], ['api_key', 'API Key Header']].forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      authSelect.appendChild(option);
+    });
+    authWrap.append(authLabel, authSelect);
+    grid.append(
+      dsField('Base URL *', 'cfg-url', { placeholder: 'https://api.example.com/v1', wide: true }),
+      authWrap,
+      dsField('Token / Key', 'cfg-token', { type: 'password' }),
+    );
+  } else if (type === 'github') {
+    grid.append(
+      dsField('Owner (سازمان یا کاربر) *', 'cfg-owner', { placeholder: 'مثال: prometheus' }),
+      dsField('Repository (نام مخزن) *', 'cfg-repo', { placeholder: 'مثال: snmp_exporter' }),
+      dsField('Personal Access Token (اختیاری)', 'cfg-ghtoken', { type: 'password', wide: true }),
+    );
   }
+  container.appendChild(grid);
 }
 
 async function submitCreateDataSource() {
-  const name = document.getElementById("ds-name-input").value.trim();
-  const type = document.getElementById("ds-type-select").value;
-  if (!name) {
-    alert("لطفاً نام منبع داده را مشخص فرمایید.");
-    return;
-  }
+  const name = document.getElementById('ds-name-input').value.trim();
+  const type = document.getElementById('ds-type-select').value;
+  if (!name) { alert('لطفاً نام منبع داده را مشخص فرمایید.'); return; }
 
+  const val = (id) => document.getElementById(id)?.value ?? '';
   const config = {};
-  if (type === "postgresql") {
-    config.host = document.getElementById("cfg-host").value.trim();
-    config.port = Number(document.getElementById("cfg-port").value) || 5432;
-    config.database = document.getElementById("cfg-db").value.trim();
-    config.user = document.getElementById("cfg-user").value.trim();
-    config.password = document.getElementById("cfg-pass").value;
-  } else if (type === "rest") {
-    config.base_url = document.getElementById("cfg-url").value.trim();
-    config.auth_type = document.getElementById("cfg-authtype").value;
-    config.token = document.getElementById("cfg-token").value;
-  } else if (type === "github") {
-    config.owner = document.getElementById("cfg-owner").value.trim();
-    config.repo = document.getElementById("cfg-repo").value.trim();
-    config.token = document.getElementById("cfg-ghtoken").value.trim();
+  if (type === 'postgresql') {
+    config.host = val('cfg-host').trim();
+    config.port = Number(val('cfg-port')) || 5432;
+    config.database = val('cfg-db').trim();
+    config.user = val('cfg-user').trim();
+    config.password = val('cfg-pass');
+  } else if (type === 'rest') {
+    config.base_url = val('cfg-url').trim();
+    config.auth_type = val('cfg-authtype');
+    config.token = val('cfg-token');
+  } else if (type === 'github') {
+    config.owner = val('cfg-owner').trim();
+    config.repo = val('cfg-repo').trim();
+    config.token = val('cfg-ghtoken').trim();
   }
 
   try {
-    const res = await fetch("/api/datasources", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": window.CSRF_TOKEN || "",
-      },
+    const res = await apiFetch('/api/datasources', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, type, config }),
     });
-
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || "خطا در ثبت منبع داده");
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'خطا در ثبت منبع داده');
     }
-
     closeAddDsModal();
     loadDataSources();
-  } catch (e) {
-    alert(e.message);
-  }
+  } catch (e) { setDsError(e.message); }
 }
 
-document.addEventListener("DOMContentLoaded", loadDataSources);
+document.addEventListener('DOMContentLoaded', loadDataSources);
 </script>
 {% endblock %}

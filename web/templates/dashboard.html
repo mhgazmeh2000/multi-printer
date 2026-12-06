@@ -1,352 +1,359 @@
 {#
   @file:         web/templates/dashboard.html
-  @brief:        Main dashboard page: printer overview, manual and bulk tabs, group management and modals.
-  @details:      Responsibilities: Render the dashboard structure; data is filled in by dashboard.js.
-  @dependencies: template base.html
-  @notes:        None.
+  @brief:        Main dashboard page: printer overview, log stream and the management modals.
+  @details:      Responsibilities: Render the app shell + static chrome; dashboard.js fills the
+                 overview cards, sidebar groups and logs.
+  @dependencies: template base.html, macros _ui.html, js/dashboard.js, js/poll-cycle.js
+  @notes:        JS contracts kept on purpose: .topbar, .app-layout, .sidebar, .sb-overview,
+                 .sb-item, .main, .tab-panel, .overview-grid, .filter-btn, .dropdown,
+                 .modal-tab/.modal-pane, .range-row, .ug-root and every element id.
 #}
 
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}Multi Printer Monitoring{% endblock %}
 
+{% block head %}
+<script>
+  // Same persisted theme switch used by the rest of the app (html.light).
+  (function () { try { if (localStorage.getItem('dashboard-theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {} })();
+</script>
+{% endblock %}
+
 {% block content %}
-<!-- consume flash messages so they don't leak to login page -->
+{# consume flash messages so they don't leak to the login page #}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% if messages %}
   <script>
   (function(){
     {% for category, message in messages %}
     (function(){
-      var t=document.getElementById('toast');
-      if(t){t.textContent={{ message|tojson }};t.className='show {{ category }}';setTimeout(function(){t.className=''},4000);}
+      var t = document.getElementById('toast');
+      if (t) { t.textContent = {{ message|tojson }}; t.className = 'show {{ category }}'; setTimeout(function(){ t.className = ''; }, 4000); }
     })();
     {% endfor %}
   })();
   </script>
   {% endif %}
 {% endwith %}
-<!-- TOPBAR -->
+
+<!-- ══ TOPBAR ══ -->
 <header class="topbar">
   <div class="logo">TOSHIBA<span> MONITOR</span> <span class="v2-badge">v2</span></div>
+
   <div class="topbar-meta">
     <div class="meta-chip"><span class="meta-val g" id="m-on">—</span><span>آنلاین</span></div>
     <div class="meta-chip"><span class="meta-val r" id="m-off">—</span><span>آفلاین</span></div>
     <div class="meta-chip"><span class="meta-val c" id="m-poll">#—</span><span>Pull</span></div>
-    <div class="meta-chip"><span class="meta-val" id="m-time" style="font-size:11px">—</span></div>
+    <div class="meta-chip"><span class="meta-val" id="m-time">—</span></div>
     <div class="meta-chip"><span id="poll-cycle-label">در انتظار وضعیت سرور…</span></div>
     {% if current_user.is_authenticated %}
     <div class="meta-chip"><span class="meta-val" id="m-user">{{ username }}</span><span>کاربر</span></div>
     {% endif %}
   </div>
+
   <div class="topbar-actions">
-    <div style="display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;color:var(--text3)">
-      <div class="dot-live" id="dot" aria-hidden="true"></div><span id="dot-txt">Connecting</span>
+    <div class="ui-row ui-mono ui-text-xs" title="وضعیت اتصال زنده">
+      <span class="dot-live" id="dot" aria-hidden="true"></span><span id="dot-txt">Connecting</span>
     </div>
+
     {% if current_user.is_authenticated and current_user.is_verified and current_user.role in ['admin', 'manager'] and current_user.can_access_module('printers') %}
     <button class="btn btn-cyan" onclick="triggerPoll()" title="Pull دستی" aria-label="اجرای دستی Pull">⟳</button>
     {% endif %}
 
     <!-- More menu -->
     <div class="topbar-more" id="topbar-more">
-      <button class="btn-icon topbar-more-btn" onclick="toggleTopbarMenu()" title="تنظیمات و منو" aria-label="تنظیمات و منو" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-dropdown">
+      <button class="btn-icon topbar-more-btn" id="topbar-more-btn" onclick="toggleTopbarMenu()" title="تنظیمات و منو"
+              aria-label="تنظیمات و منو" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-dropdown">
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
       </button>
-      <div class="topbar-dropdown" id="topbar-dropdown">
-        <div class="topbar-dropdown-user">
-          <div class="user-avatar">{{ (username or "?")[0]|upper }}</div>
-          <div class="user-info">
-            <div class="user-name">{{ username }}</div>
-            <div class="user-role">{% if current_user.role == 'admin' %}مدیر سیستم{% elif current_user.role == 'manager' %}سرپرست بخش{% else %}بازدیدکننده{% endif %}</div>
+      <div class="ui-menu ui-menu--popover" id="topbar-dropdown" role="menu" aria-labelledby="topbar-more-btn">
+        <div class="ui-menu__head">
+          <div class="ui-menu__avatar" aria-hidden="true">{{ (username or "?")[0]|upper }}</div>
+          <div class="ui-menu__identity">
+            <div class="ui-menu__name">{{ username }}</div>
+            <div class="ui-menu__role">{% if current_user.role == 'admin' %}مدیر سیستم{% elif current_user.role == 'manager' %}سرپرست بخش{% else %}بازدیدکننده{% endif %}</div>
           </div>
         </div>
-        <div class="topbar-dropdown-divider"></div>
-        <div class="topbar-dropdown-group">
+        <hr class="ui-menu__divider">
+        <div class="ui-menu__group">
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role == 'admin' and current_user.can_access_module('printers') %}
-          <button class="topbar-dropdown-item" onclick="showAddModal();closeTopbarMenu()">
-            <span class="item-icon">＋</span>
-            <span class="item-text">افزودن پرینتر</span>
+          <button class="ui-menu__item" role="menuitem" onclick="showAddModal();closeTopbarMenu()">
+            <span class="ui-menu__icon" aria-hidden="true">＋</span><span class="ui-menu__label">افزودن پرینتر</span>
           </button>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role in ['admin', 'manager'] and current_user.can_access_module('excel') %}
-          <button class="topbar-dropdown-item" onclick="exportExcel();closeTopbarMenu()">
-            <span class="item-icon">📊</span>
-            <span class="item-text">خروجی Excel</span>
+          <button class="ui-menu__item" role="menuitem" onclick="exportExcel();closeTopbarMenu()">
+            <span class="ui-menu__icon" aria-hidden="true">📊</span><span class="ui-menu__label">خروجی Excel</span>
           </button>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role in ['admin'] and current_user.can_access_module('excel') %}
-          <button class="topbar-dropdown-item" onclick="exportJSON();closeTopbarMenu()">
-            <span class="item-icon">📄</span>
-            <span class="item-text">خروجی JSON</span>
+          <button class="ui-menu__item" role="menuitem" onclick="exportJSON();closeTopbarMenu()">
+            <span class="ui-menu__icon" aria-hidden="true">📄</span><span class="ui-menu__label">خروجی JSON</span>
           </button>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role == 'admin' and current_user.can_access_module('printers') %}
-          <button class="topbar-dropdown-item" onclick="resetPrinterOrder();closeTopbarMenu()">
-            <span class="item-icon">↺</span>
-            <span class="item-text">بازنشانی ترتیب</span>
+          <button class="ui-menu__item" role="menuitem" onclick="resetPrinterOrder();closeTopbarMenu()">
+            <span class="ui-menu__icon" aria-hidden="true">↺</span><span class="ui-menu__label">بازنشانی ترتیب</span>
           </button>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role == 'admin' and current_user.can_access_module('users') %}
-          <a class="topbar-dropdown-item" href="{{ url_for('users.users_page') }}">
-            <span class="item-icon">👤</span>
-            <span class="item-text">مدیریت کاربران</span>
+          <a class="ui-menu__item" role="menuitem" href="{{ url_for('users.users_page') }}">
+            <span class="ui-menu__icon" aria-hidden="true">👤</span><span class="ui-menu__label">مدیریت کاربران</span>
           </a>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role == 'admin' %}
-          <button class="topbar-dropdown-item" onclick="showImportModal();closeTopbarMenu()">
-            <span class="item-icon">📥</span>
-            <span class="item-text">بارگذاری دیتابیس (.db)</span>
+          <button class="ui-menu__item" role="menuitem" onclick="showImportModal();closeTopbarMenu()">
+            <span class="ui-menu__icon" aria-hidden="true">📥</span><span class="ui-menu__label">بارگذاری دیتابیس (.db)</span>
           </button>
           {% endif %}
           {% if current_user.is_authenticated and current_user.is_verified and current_user.role == 'admin' %}
-          <a class="topbar-dropdown-item" href="{{ url_for('security_audit.security_page') }}">
-            <span class="item-icon">🛡️</span>
-            <span class="item-text">امنیت سیستم</span>
+          <a class="ui-menu__item" role="menuitem" href="{{ url_for('security_audit.security_page') }}">
+            <span class="ui-menu__icon" aria-hidden="true">🛡️</span><span class="ui-menu__label">امنیت سیستم</span>
           </a>
           {% endif %}
         </div>
-        <div class="topbar-dropdown-divider"></div>
-        <div class="topbar-dropdown-group">
-          <button class="topbar-dropdown-item theme-switch" onclick="toggleTheme();closeTopbarMenu()">
-            <span class="item-icon" id="theme-icon">🌙</span>
-            <span class="item-text" id="theme-label">تم تاریک</span>
+        <hr class="ui-menu__divider">
+        <div class="ui-menu__group">
+          <button class="ui-menu__item" role="menuitem" onclick="toggleTheme();closeTopbarMenu()">
+            <span class="ui-menu__icon" id="theme-icon" aria-hidden="true">🌙</span><span class="ui-menu__label" id="theme-label">تم تاریک</span>
           </button>
         </div>
         {% if current_user.is_authenticated %}
-        <div class="topbar-dropdown-divider"></div>
-        <a class="topbar-dropdown-item topbar-dropdown-danger" href="{{ url_for('auth.logout') }}">
-          <span class="item-icon">🚪</span>
-          <span class="item-text">خروج از حساب</span>
+        <hr class="ui-menu__divider">
+        <a class="ui-menu__item ui-menu__item--danger" role="menuitem" href="{{ url_for('auth.logout') }}">
+          <span class="ui-menu__icon" aria-hidden="true">🚪</span><span class="ui-menu__label">خروج از حساب</span>
         </a>
         {% endif %}
       </div>
     </div>
   </div>
 </header>
-<div id="cbar" role="img" aria-label="در انتظار وضعیت سرور"><div id="cfill" style="width:0%"></div></div>
 
-<!-- APP BODY: sidebar + content -->
+<div id="cbar" role="progressbar" aria-label="پیشرفت چرخهٔ Pull" aria-valuemin="0" aria-valuemax="100">
+  <div id="cfill" style="width:0%"></div>
+</div>
+
+<!-- ══ APP BODY: sidebar + content ══ -->
 <div class="app-layout">
 
-  <!-- ── SIDEBAR ── -->
   <aside class="sidebar" id="sidebar" aria-label="ناوبری گروه‌ها">
-    <!-- Overview -->
-    <div class="sb-overview sb-item active" data-tab="overview" role="button" tabindex="0" aria-current="page" onclick="switchTab('overview',this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+    <div class="sb-overview sb-item active" data-tab="overview" role="button" tabindex="0" aria-current="page"
+         onclick="switchTab('overview',this)"
+         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
       <span class="sb-ov-icon">🖥</span>
       <span class="sb-ov-label">نمای کلی</span>
       <span class="sb-ov-badge" id="sb-ov-badge"></span>
     </div>
-
     <div class="sb-divider"></div>
-
-    <!-- Office groups — filled with JS -->
     <div id="sidebar-groups"></div>
   </aside>
 
-<!-- MAIN -->
-<main class="main">
-
-  <!-- ── OVERVIEW ── -->
-  <div id="panel-overview" class="tab-panel active">
-    <div class="overview-grid" id="overview-grid" aria-live="polite">
-      <div style="padding:60px;text-align:center;color:var(--text3);font-family:var(--mono)">در حال اتصال...</div>
-    </div>
-    <!-- Access Panel in overview -->
-    <div class="access-panel" id="access-panel" style="display:none">
-      <div class="section-title">🌐 دسترسی از سیستم‌های دیگر</div>
-      <div class="access-grid" id="access-grid"></div>
-    </div>
-
-    <!-- Print usage chart section (color / black-white, range filter, bar/line) -->
-    {% if current_user.can_access_module('printers') %}
-    <div class="section" style="margin-top:14px">
-      <div class="section-title">📊 نمودار مصرف چاپ</div>
-      <div class="ug-root" data-ug-key="overview" data-ug-select="1"></div>
-    </div>
-    {% endif %}
-
-    <!-- Global Log in overview -->
-    {% if current_user.can_access_module('logs') %}
-    <div class="section" style="margin-top:14px">
-      <div class="section-title">📋 آخرین رویدادها (همه پرینترها)</div>
-      <div class="log-toolbar">
-        <div class="log-filter" id="global-filter">
-          <button class="filter-btn" onclick="filterLog('all',this,'global-log')">همه</button>
-          <button class="filter-btn" onclick="filterLog('ALERT',this,'global-log')">هشدار</button>
-          <button class="filter-btn" onclick="filterLog('PRINT',this,'global-log')">چاپ</button>
-          <button class="filter-btn" onclick="filterLog('STATUS',this,'global-log')">وضعیت</button>
-          <button class="filter-btn" onclick="filterLog('SERVICE',this,'global-log')">🔧 سرویس</button>
-          <button class="filter-btn" onclick="filterLog('REFILL',this,'global-log')">🖨 شارژ</button>
-          <button class="filter-btn" onclick="filterLog('CARTRIDGE_CHANGED',this,'global-log')">🔄 کارتریج</button>
+  <main class="main">
+    <div id="panel-overview" class="tab-panel active">
+      <div class="overview-grid" id="overview-grid" aria-live="polite">
+        <div class="ui-empty">
+          <div class="ui-empty__icon" aria-hidden="true">⏳</div>
+          <div class="ui-empty__title">در حال اتصال…</div>
         </div>
-        <span class="log-count" id="global-log-count" aria-live="polite"></span>
-        <!-- Time range fields -->
-        <input type="datetime-local" id="log-start" class="form-input" style="width:auto; font-family:var(--mono); font-size:11px;" title="شروع بازه">
-        <input type="datetime-local" id="log-end" class="form-input" style="width:auto; font-family:var(--mono); font-size:11px;" title="پایان بازه">
-        <button class="btn btn-cyan" onclick="applyDateFilter(null)">🔍 اعمال فیلتر</button>
+      </div>
 
-        <div class="dropdown" id="global-export-dropdown">
-          <button class="btn btn-yellow dropdown-toggle" onclick="toggleDropdown('global-export-dropdown')">📥 خروجی گزارش‌ها ▼</button>
-          <div class="dropdown-menu">
-            <button class="dropdown-item" onclick="exportLogsWithRange(null, 'excel')">📊 Excel (بازه انتخابی)</button>
-            <button class="dropdown-item" onclick="exportLogsWithRange(null, 'csv')">📄 CSV (بازه انتخابی)</button>
-            <div class="topbar-dropdown-divider"></div>
-            <button class="dropdown-item" onclick="exportLogExcel()">📈 کل لاگ (Excel)</button>
-            <button class="dropdown-item" onclick="exportLogJSON()">🔗 کل لاگ (JSON)</button>
+      <div class="access-panel" id="access-panel" style="display:none">
+        <div class="section-title">🌐 دسترسی از سیستم‌های دیگر</div>
+        <div class="access-grid" id="access-grid"></div>
+      </div>
+
+      {% if current_user.can_access_module('printers') %}
+      <section class="section">
+        <div class="section-title">📊 نمودار مصرف چاپ</div>
+        <div class="ug-root" data-ug-key="overview" data-ug-select="1"></div>
+      </section>
+      {% endif %}
+
+      {% if current_user.can_access_module('logs') %}
+      <section class="section">
+        <div class="section-title">📋 آخرین رویدادها (همه پرینترها)</div>
+
+        <div class="log-toolbar">
+          <div class="log-filter ui-pills" id="global-filter" role="group" aria-label="فیلتر نوع رویداد">
+            <button class="filter-btn ui-pill is-active" onclick="filterLog('all',this,'global-log')">همه</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('ALERT',this,'global-log')">هشدار</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('PRINT',this,'global-log')">چاپ</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('STATUS',this,'global-log')">وضعیت</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('SERVICE',this,'global-log')">🔧 سرویس</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('REFILL',this,'global-log')">🖨 شارژ</button>
+            <button class="filter-btn ui-pill" onclick="filterLog('CARTRIDGE_CHANGED',this,'global-log')">🔄 کارتریج</button>
           </div>
+          <span class="log-count ui-text-xs" id="global-log-count" aria-live="polite"></span>
+          <input type="datetime-local" id="log-start" class="ui-input ui-mono" title="شروع بازه">
+          <input type="datetime-local" id="log-end" class="ui-input ui-mono" title="پایان بازه">
+          <button class="ui-btn" onclick="applyDateFilter(null)">🔍 اعمال فیلتر</button>
+
+          <div class="dropdown" id="global-export-dropdown">
+            <button class="ui-btn ui-btn--warn dropdown-toggle" onclick="toggleDropdown('global-export-dropdown')">📥 خروجی گزارش‌ها ▼</button>
+            <div class="dropdown-menu">
+              <button class="dropdown-item" onclick="exportLogsWithRange(null, 'excel')">📊 Excel (بازه انتخابی)</button>
+              <button class="dropdown-item" onclick="exportLogsWithRange(null, 'csv')">📄 CSV (بازه انتخابی)</button>
+              <hr class="ui-menu__divider">
+              <button class="dropdown-item" onclick="exportLogExcel()">📈 کل لاگ (Excel)</button>
+              <button class="dropdown-item" onclick="exportLogJSON()">🔗 کل لاگ (JSON)</button>
+            </div>
+          </div>
+
+          <button class="ui-btn ui-btn--danger" onclick="clearLogs()">× پاک</button>
         </div>
 
-        <button class="btn" style="border-color:rgba(255,61,61,.3);color:var(--red);background:rgba(255,61,61,.06)" onclick="clearLogs()">× پاک</button>
-      </div>
-      <div id="global-log"><div class="log-empty">رویدادی ثبت نشده</div></div>
+        <div id="global-log" aria-live="polite">
+          <div class="ui-table__empty">رویدادی ثبت نشده</div>
+        </div>
+      </section>
+      {% endif %}
     </div>
-    {% endif %}
-  </div>
+    <!-- Printer panels are generated by dashboard.js -->
+  </main>
+</div>
 
-  <!-- Printer panels generated dynamically -->
-</main>
-</div><!-- /app-layout -->
-
-<!-- ── ADD PRINTER MODAL ── -->
+<!-- ══ MODAL: ADD PRINTER ══ -->
 <div class="modal-overlay" id="modal-add">
-  <div class="modal" style="width:600px">
-    <h3>🖨 افزودن پرینتر</h3>
-    <div class="modal-tabs">
-      <div class="modal-tab active" onclick="switchAddTab('single',this)">📌 دستی</div>
-      <div class="modal-tab" onclick="switchAddTab('bulk',this)">📋 تجمعی</div>
-      <div class="modal-tab" onclick="switchAddTab('discover',this)">🔍 کشف خودکار</div>
-      <div class="modal-tab" onclick="switchAddTab('groups',this)">📁 گروه‌ها</div>
+  <div class="ui-modal ui-modal--lg">
+    <div class="ui-modal__header">
+      <div><h3 class="ui-modal__title">🖨 افزودن پرینتر</h3></div>
+      <button type="button" class="ui-modal__close" aria-label="بستن" onclick="closeModal()">×</button>
     </div>
-    <!-- hand fever -->
-    <div class="modal-pane active" id="pane-single">
-      <div class="form-group">
-        <label for="add-ip" class="form-label">آدرس IP</label>
-        <input class="form-input" id="add-ip" placeholder="172.16.25.58" type="text">
+
+    <div class="ui-modal__body">
+      <div class="modal-tabs">
+        <div class="modal-tab active" onclick="switchAddTab('single',this)">📌 دستی</div>
+        <div class="modal-tab" onclick="switchAddTab('bulk',this)">📋 تجمعی</div>
+        <div class="modal-tab" onclick="switchAddTab('discover',this)">🔍 کشف خودکار</div>
+        <div class="modal-tab" onclick="switchAddTab('groups',this)">📁 گروه‌ها</div>
       </div>
-      <div class="form-group">
-        <label for="add-name" class="form-label">نام (اختیاری)</label>
-        <input class="form-input" id="add-name" placeholder="Toshiba #5" type="text">
+
+      <!-- Manual -->
+      <div class="modal-pane active" id="pane-single">
+        <div class="form-group">
+          <label for="add-ip" class="ui-label">آدرس IP</label>
+          <input class="ui-input ui-ltr" id="add-ip" placeholder="172.16.25.58" type="text">
+        </div>
+        <div class="form-group">
+          <label for="add-name" class="ui-label">نام (اختیاری)</label>
+          <input class="ui-input" id="add-name" placeholder="Toshiba #5" type="text">
+        </div>
+        <div class="form-group">
+          <label for="add-group-select" class="ui-label">گروه / دفتر <span class="ui-text-xs">(اختیاری)</span></label>
+          <select class="ui-select" id="add-group-select" onchange="toggleNewGroupInput()">
+            <option value="">🏠 خودکار — بر اساس زیرشبکه دفتر</option>
+          </select>
+          <input class="ui-input" id="add-group-custom" placeholder="نام گروه جدید (مثلاً: اتاق سرور)…" type="text" maxlength="60" style="display:none">
+          <div class="ui-hint" id="add-group-hint">گروه، پرینترها را در سایدبار دسته‌بندی می‌کند. فعلاً می‌توانید گروه را بعداً هم عوض کنید.</div>
+        </div>
+        <div class="form-group">
+          <label for="add-community-single" class="ui-label">Community SNMP</label>
+          <input class="ui-input ui-ltr" id="add-community-single" placeholder="public" value="public" type="text">
+        </div>
+        <div class="form-actions">
+          <button class="ui-btn ui-btn--success" onclick="doAddPrinter()">＋ افزودن</button>
+          <button class="ui-btn ui-btn--danger" onclick="closeModal()">انصراف</button>
+        </div>
       </div>
-      <div class="form-group">
-        <label for="add-group-select" class="form-label">گروه / دفتر <span style="color:var(--text3); font-weight:400">(اختیاری)</span></label>
-        <select class="form-input" id="add-group-select" onchange="toggleNewGroupInput()">
-          <option value="">🏠 خودکار — بر اساس زیرشبکه دفتر</option>
-        </select>
-        <input class="form-input" id="add-group-custom" placeholder="نام گروه جدید (مثلاً: اتاق سرور)..." type="text"
-               style="display:none; margin-top:6px" maxlength="60">
-        <div class="bulk-hint" id="add-group-hint">گروه، پرینترها را در سایدبار دسته‌بندی می‌کند. فعلاً می‌توانید گروه را بعداً هم عوض کنید.</div>
-      </div>
-      <div class="form-group">
-        <label for="add-community-single" class="form-label">Community SNMP</label>
-        <input class="form-input" id="add-community-single" placeholder="public" value="public" type="text">
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-green" onclick="doAddPrinter()">＋ افزودن</button>
-        <button class="btn" style="color: #ff0000;border-color: #ff0000;" onclick="closeModal()">انصراف</button>
-      </div>
-    </div>
-    <!-- Cumulative fever -->
-    <div class="modal-pane" id="pane-bulk">
-      <div class="form-group">
-        <label for="add-community-bulk" class="form-label">Community SNMP (برای همه)</label>
-        <input class="form-input" id="add-community-bulk" placeholder="public" value="public" type="text">
-      </div>
-      <div class="form-group">
-        <label for="bulk-input" class="form-label">لیست پرینترها — هر خط یک پرینتر</label>
-        <textarea class="bulk-textarea" id="bulk-input" placeholder="172.16.25.34  HP اتاق مدیریت
+
+      <!-- Bulk -->
+      <div class="modal-pane" id="pane-bulk">
+        <div class="form-group">
+          <label for="add-community-bulk" class="ui-label">Community SNMP (برای همه)</label>
+          <input class="ui-input ui-ltr" id="add-community-bulk" placeholder="public" value="public" type="text">
+        </div>
+        <div class="form-group">
+          <label for="bulk-input" class="ui-label">لیست پرینترها — هر خط یک پرینتر</label>
+          <textarea class="ui-textarea bulk-textarea ui-mono ui-ltr" id="bulk-input" placeholder="172.16.25.34  HP اتاق مدیریت
 172.16.25.60  Canon طبقه دوم
 172.16.25.86
 172.16.25.148 Canon انبار  private
 ..."></textarea>
-        <div class="bulk-hint">
-          فرمت هر خط: &nbsp;<code style="color:var(--cyan)">IP &nbsp; نام (اختیاری) &nbsp; community (اختیاری)</code><br>
-          ستون‌ها با فاصله یا tab جدا می‌شوند. خطوط # نادیده گرفته می‌شوند.
-        </div>
-      </div>
-      <div id="bulk-results" style="display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto;margin-bottom:10px"></div>
-      <div class="form-actions">
-        <button class="btn btn-cyan" onclick="doBulkPreview()">👁 پیش‌نمایش</button>
-        <button class="btn btn-green" id="bulk-submit-btn" onclick="doBulkAdd()" style="display:none">＋ افزودن همه</button>
-        <button class="btn" style="color: #ff0000;border-color: #ff0000;" onclick="closeModal()">انصراف</button>
-      </div>
-    </div>
-    <!-- Autodiscover tab -->
-    <div class="modal-pane" id="pane-discover">
-      <!-- Previous content... -->
-      <div class="form-group">
-        <label for="add-community-discover" class="form-label">Community SNMP</label>
-        <input class="form-input" id="add-community-discover" placeholder="public" value="public" type="text">
-      </div>
-      <div class="form-group">
-        <label class="form-label">زیرشبکه‌ها</label>
-        <div id="discovery-ranges">
-          <div class="range-row">
-            <input class="form-input" name="subnet[]" placeholder="172.16.25" value="172.16.25" style="flex:2">
-            <input class="form-input" name="start[]" placeholder="1" value="1" style="flex:1;direction:ltr">
-            <input class="form-input" name="end[]" placeholder="254" value="254" style="flex:1;direction:ltr">
+          <div class="ui-hint">
+            فرمت هر خط: <code class="ui-mono">IP &nbsp; نام (اختیاری) &nbsp; community (اختیاری)</code><br>
+            ستون‌ها با فاصله یا tab جدا می‌شوند. خطوط # نادیده گرفته می‌شوند.
           </div>
         </div>
-        <button type="button" class="btn btn-cyan" onclick="addDiscoveryRange()" style="margin-top:6px;font-size:11px">➕ رنج دیگر</button>
-      </div>
-      <div id="discover-results" class="discover-results"></div>
-      <div class="form-actions">
-        <button class="btn btn-cyan" onclick="doDiscover()">🔍 کشف</button>
-        <button class="btn" style="color: #ff0000;border-color: #ff0000;" onclick="closeModal()">انصراف</button>
-      </div>
-    </div>
-    <!-- Groups management tab -->
-    <div class="modal-pane" id="pane-groups">
-      <div style="display:flex; flex-direction:column; gap:12px">
-
-        <div class="bulk-hint" style="margin:0">
-          <b>گروه چیست؟</b> گروه برای دسته‌بندی ساده پرینترها استفاده می‌شود. این نما ساده‌سازی شده تا سریع‌تر گروه جدید بسازید و پرینترها را اختصاص دهید.
-        </div>
-
-        <!-- Create a new group (simple) -->
-        <div style="border:1px solid var(--border); border-radius:12px; padding:12px; background:var(--bg2)">
-          <label for="new-group-name" class="form-label" style="margin-bottom:8px">۱️⃣ ایجاد گروه جدید</label>
-          <div style="display:flex; gap:8px; align-items:center">
-            <input type="text" id="new-group-name" class="form-input" placeholder="نام گروه (مثلاً: مالی، اتاق سرور)..." style="flex:1; min-width:140px" maxlength="60">
-            <!-- Keeping advanced but hidden controls for JS compatibility -->
-
-            <button class="btn btn-green" onclick="addNewGroupToSystem()" style="min-width:84px">＋ ایجاد</button>
-          </div>
-        </div>
-
-        <!-- Quick assignment of printers -->
-        <div>
-          <label for="group-mgr-filter" class="form-label">۲️⃣ تخصیص سریع پرینترها</label>
-          <input type="text" id="group-mgr-filter" class="form-input" placeholder="🔍 فیلتر پرینتر (نام یا IP)..." oninput="renderGroupManagerList()" style="margin-bottom:8px">
-          <div id="group-manager-list" style="max-height:170px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:8px; background:var(--bg3)">
-            <!-- The list of printers is populated with JS -->
-          </div>
-          <div style="font-size:12px;color:var(--text3);margin-top:6px">برای اختصاص: پرینتر(ها) را انتخاب کرده، سپس از منوی ویرایش پرینتر گروه را انتخاب کنید یا از دکمه‌های سریع استفاده کنید.</div>
-        </div>
-
-        <!-- Integrated configuration of subnets and custom groups -->
-        <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:10px;">
-          <label class="form-label">پیکربندی زیر شبکه و گروه های سفارشی</label>
-          <div id="office-subnets-editor" style="display:flex;flex-direction:column;gap:6px; max-height:200px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:6px; background:var(--bg3)">
-            <!-- JS will populate rows -->
-          </div>
-          <div style="display:flex;gap:8px;margin-top:8px">
-            <button class="btn btn-cyan" onclick="saveOfficeSubnets()">ذخیره و اعمال</button>
-            <button class="btn" onclick="fetchOfficeSubnets()">بازخوانی</button>
-          </div>
-          <div style="font-size:12px;color:var(--text3);margin-top:6px">هم گروه‌های پیش‌فرض و هم گروه‌های سفارشی در این بخش قابل مدیریت است؛ تغییرات بلافاصله اعمال و ذخیره می‌شود.</div>
+        <div id="bulk-results" class="ui-stack ui-stack--tight"></div>
+        <div class="form-actions">
+          <button class="ui-btn" onclick="doBulkPreview()">👁 پیش‌نمایش</button>
+          <button class="ui-btn ui-btn--success" id="bulk-submit-btn" onclick="doBulkAdd()" style="display:none">＋ افزودن همه</button>
+          <button class="ui-btn ui-btn--danger" onclick="closeModal()">انصراف</button>
         </div>
       </div>
-      <div class="form-actions">
-        <button class="btn btn-ghost" onclick="closeModal()">بستن</button>
+
+      <!-- Autodiscover -->
+      <div class="modal-pane" id="pane-discover">
+        <div class="form-group">
+          <label for="add-community-discover" class="ui-label">Community SNMP</label>
+          <input class="ui-input ui-ltr" id="add-community-discover" placeholder="public" value="public" type="text">
+        </div>
+        <div class="form-group">
+          <span class="ui-label">زیرشبکه‌ها</span>
+          <div id="discovery-ranges" class="ui-stack ui-stack--tight">
+            <div class="range-row ui-row">
+              <input class="ui-input ui-ltr" name="subnet[]" placeholder="172.16.25" value="172.16.25">
+              <input class="ui-input ui-ltr" name="start[]" placeholder="1" value="1">
+              <input class="ui-input ui-ltr" name="end[]" placeholder="254" value="254">
+            </div>
+          </div>
+          <button type="button" class="ui-btn ui-btn--sm" onclick="addDiscoveryRange()">➕ رنج دیگر</button>
+        </div>
+        <div id="discover-results" class="discover-results"></div>
+        <div class="form-actions">
+          <button class="ui-btn ui-btn--primary" onclick="doDiscover()">🔍 کشف</button>
+          <button class="ui-btn ui-btn--danger" onclick="closeModal()">انصراف</button>
+        </div>
+      </div>
+
+      <!-- Groups -->
+      <div class="modal-pane" id="pane-groups">
+        <div class="ui-stack">
+          <div class="ui-alert ui-alert--info">
+            <b>گروه چیست؟</b> گروه برای دسته‌بندی ساده پرینترها استفاده می‌شود. این نما ساده‌سازی شده تا سریع‌تر گروه جدید بسازید و پرینترها را اختصاص دهید.
+          </div>
+
+          <div class="ui-panel">
+            <div class="ui-panel__body ui-stack ui-stack--tight">
+              <label for="new-group-name" class="ui-label">۱️⃣ ایجاد گروه جدید</label>
+              <div class="ui-row">
+                <input type="text" id="new-group-name" class="ui-input" placeholder="نام گروه (مثلاً: مالی، اتاق سرور)…" maxlength="60">
+                <button class="ui-btn ui-btn--success" onclick="addNewGroupToSystem()">＋ ایجاد</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="group-mgr-filter" class="ui-label">۲️⃣ تخصیص سریع پرینترها</label>
+            <input type="text" id="group-mgr-filter" class="ui-input" placeholder="🔍 فیلتر پرینتر (نام یا IP)…" oninput="renderGroupManagerList()">
+            <div id="group-manager-list" class="ui-scroll"></div>
+            <span class="ui-hint">برای اختصاص: پرینتر(ها) را انتخاب کرده، سپس از منوی ویرایش پرینتر گروه را انتخاب کنید یا از دکمه‌های سریع استفاده کنید.</span>
+          </div>
+
+          <div class="ui-field" style="border-top:1px dashed var(--ui-line); padding-top:10px">
+            <span class="ui-label">پیکربندی زیر شبکه و گروه‌های سفارشی</span>
+            <div id="office-subnets-editor" class="ui-scroll"></div>
+            <div class="ui-row">
+              <button class="ui-btn ui-btn--primary" onclick="saveOfficeSubnets()">ذخیره و اعمال</button>
+              <button class="ui-btn" onclick="fetchOfficeSubnets()">بازخوانی</button>
+            </div>
+            <span class="ui-hint">هم گروه‌های پیش‌فرض و هم گروه‌های سفارشی در این بخش قابل مدیریت است؛ تغییرات بلافاصله اعمال و ذخیره می‌شود.</span>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="ui-btn ui-btn--ghost" onclick="closeModal()">بستن</button>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- MANUAL EVENT MODAL -->
+<!-- ══ MODAL: MANUAL EVENT ══ -->
 <div class="ev-modal-overlay" id="ev-modal">
   <div class="ev-modal">
-    <button class="ev-close" onclick="closeEvModal()">×</button>
+    <button class="ev-close" onclick="closeEvModal()" aria-label="بستن">×</button>
     <div class="ev-modal-header">
       <div class="ev-modal-icon" id="ev-modal-icon">🔧</div>
       <div>
@@ -357,221 +364,215 @@
     <input type="hidden" id="ev-ip">
     <input type="hidden" id="ev-type">
     <div class="ev-field">
-      <label for="ev-notes">توضیحات <span style="color:var(--red)">*</span></label>
-      <textarea id="ev-notes" placeholder="توضیحات سرویس یا تعویض کارتریج را وارد کنید..."></textarea>
+      <label for="ev-notes">توضیحات <span style="color:var(--ui-bad)">*</span></label>
+      <textarea id="ev-notes" placeholder="توضیحات سرویس یا تعویض کارتریج را وارد کنید…"></textarea>
     </div>
     <div class="ev-field">
       <label for="ev-tech">نام تکنسین (اختیاری)</label>
       <input type="text" id="ev-tech" placeholder="نام تکنسین یا مسئول سرویس">
     </div>
     <div class="ev-modal-actions">
-      <button class="btn" style="color: #ff0000;border-color: #ff0000;" onclick="closeEvModal()">انصراف</button>
+      <button class="btn ui-btn--danger" onclick="closeEvModal()">انصراف</button>
       <button class="btn btn-cyan" id="ev-submit-btn" onclick="submitManualEvent()">✓ ثبت رویداد</button>
     </div>
   </div>
 </div>
 
-<!-- MODAL EDIT PRINTER (edit information and group) -->
+<!-- ══ MODAL: EDIT PRINTER ══ -->
 <div class="modal-overlay" id="modal-edit-printer">
-  <div class="modal" style="width:450px">
-    <h3>⚙️ ویرایش اطلاعات دستگاه</h3>
-    <input type="hidden" id="edit-printer-ip">
-    <div class="form-group">
-      <label for="edit-printer-name" class="form-label">نام اصلی دستگاه</label>
-      <input type="text" id="edit-printer-name" class="form-input" placeholder="TOSHIBA e-STUDIO...">
+  <div class="ui-modal ui-modal--sm">
+    <div class="ui-modal__header">
+      <div><h3 class="ui-modal__title">⚙️ ویرایش اطلاعات دستگاه</h3></div>
+      <button type="button" class="ui-modal__close" aria-label="بستن" onclick="closeEditModal()">×</button>
     </div>
-    <div class="form-group">
-      <label for="edit-printer-nickname" class="form-label">نام مستعار (Nickname)</label>
-      <input type="text" id="edit-printer-nickname" class="form-input" placeholder="مثال: حسابداری - طبقه اول">
-    </div>
-    <div class="form-group">
-      <label for="edit-printer-group-select" class="form-label">گروه / دفتر</label>
-      <div style="display:flex; gap:8px">
-        <select class="form-input" id="edit-printer-group-select" style="flex:1">
-          <option value="">(بدون گروه)</option>
-        </select>
-        <input class="form-input" id="edit-printer-group-custom" placeholder="گروه جدید..." type="text" style="flex:1">
+    <div class="ui-modal__body">
+      <input type="hidden" id="edit-printer-ip">
+      <div class="ui-field">
+        <label for="edit-printer-name" class="ui-label">نام اصلی دستگاه</label>
+        <input type="text" id="edit-printer-name" class="ui-input" placeholder="TOSHIBA e-STUDIO…">
       </div>
-      <div id="edit-printer-group-meta" style="font-size:12px; color:var(--text3); margin-top:6px">—</div>
-      <div style="font-size:10px; color:var(--text3); margin-top:4px">می‌توانید از لیست انتخاب کنید یا نام جدید بنویسید</div>
+      <div class="ui-field">
+        <label for="edit-printer-nickname" class="ui-label">نام مستعار (Nickname)</label>
+        <input type="text" id="edit-printer-nickname" class="ui-input" placeholder="مثال: حسابداری - طبقه اول">
+      </div>
+      <div class="ui-field">
+        <label for="edit-printer-group-select" class="ui-label">گروه / دفتر</label>
+        <div class="ui-row">
+          <select class="ui-select" id="edit-printer-group-select">
+            <option value="">(بدون گروه)</option>
+          </select>
+          <input class="ui-input" id="edit-printer-group-custom" placeholder="گروه جدید…" type="text">
+        </div>
+        <div id="edit-printer-group-meta" class="ui-hint">—</div>
+        <div class="ui-hint">می‌توانید از لیست انتخاب کنید یا نام جدید بنویسید</div>
+      </div>
     </div>
-    <div class="form-actions">
-      <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="closeEditModal()">انصراف</button>
-      <button class="btn btn-cyan" onclick="savePrinterEdit()">ذخیره تغییرات</button>
+    <div class="ui-modal__footer">
+      <button class="ui-btn ui-btn--danger" onclick="closeEditModal()">انصراف</button>
+      <button class="ui-btn ui-btn--primary" onclick="savePrinterEdit()">ذخیره تغییرات</button>
     </div>
   </div>
 </div>
 
-<!-- TOAST -->
 <div id="toast"></div>
 
-<!-- TONER RESET MODAL -->
+<!-- ══ MODAL: TONER RESET ══ -->
 <div class="modal-overlay" id="modal-toner-reset" style="display:none" onclick="if(event.target===this) closeTonerResetModal()">
-  <div class="modal" style="width:min(460px, 94vw)">
-    <h3>🔁 تنظیم مجدد کارتریج</h3>
-    <div class="form-group">
-      <label for="toner-reset-color" class="form-label">رنگ کارتریج</label>
-      <select id="toner-reset-color" class="form-input" onchange="updateTonerResetContext()"></select>
+  <div class="ui-modal ui-modal--sm">
+    <div class="ui-modal__header">
+      <div><h3 class="ui-modal__title">🔁 تنظیم مجدد کارتریج</h3></div>
+      <button type="button" class="ui-modal__close" aria-label="بستن" onclick="closeTonerResetModal()">×</button>
     </div>
-    <div id="toner-reset-chip-note" class="toner-reset-note" style="display:none"></div>
-    <div class="form-group">
-      <label for="toner-reset-reason" class="form-label">علت تعویض یا شارژ کارتریج</label>
-      <select id="toner-reset-reason" class="form-input" onchange="updateTonerResetReasonHint()">
-        <option value="empty" selected>🫙 خالی شدن تونر / کم‌رنگ و سفید شدن چاپ</option>
-        <option value="dirty">🧹 کثیف بودن چاپ / خرابی قطعات کارتریج (Canon · HP · Brother)</option>
-      </select>
-      <div id="toner-reset-reason-hint" class="toner-reset-reason-hint"></div>
-    </div>
-    <div class="form-group">
-      <label for="toner-reset-level" class="form-label">درصد جدید کارتریج جایگزین / شارژشده (۰–۱۰۰)</label>
-      <input id="toner-reset-level" type="number" min="0" max="100" value="100" class="form-input">
-    </div>
-    <div class="form-actions">
-      <button class="btn" onclick="closeTonerResetModal()">انصراف</button>
-      <button class="btn btn-green" onclick="submitTonerReset()">تأیید و ثبت</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL IMPORT DATABASE (data loading) -->
-<div class="modal-overlay" id="modal-import-db">
-  <div class="modal" style="width:min(760px, 94vw); max-height:90vh; overflow-y:auto">
-    <h3>📥 بارگذاری داده از فایل .db</h3>
-
-    <!-- Step 1: Select the file -->
-    <div id="import-step-1">
-      <div class="form-group">
-        <label for="import-db-file" class="form-label">فایل دیتابیس (logs.db)</label>
-        <input type="file" id="import-db-file" class="form-input" accept=".db">
+    <div class="ui-modal__body">
+      <div class="ui-field">
+        <label for="toner-reset-color" class="ui-label">رنگ کارتریج</label>
+        <select id="toner-reset-color" class="ui-select" onchange="updateTonerResetContext()"></select>
       </div>
-      <div class="form-actions">
-        <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="closeImportModal()">انصراف</button>
-        <button class="btn btn-cyan" onclick="analyzeImportFile()">تحلیل فایل...</button>
-      </div>
-    </div>
-
-    <!-- Step 2: Filter and confirm -->
-    <div id="import-step-2" style="display:none">
-      <div id="import-summary" class="section-title" style="margin-bottom:10px; font-size:12px">خلاصه داده‌های یافت شده</div>
-      <div class="ctr-grid" style="grid-template-columns: 1fr 1fr; margin-bottom:15px">
-        <div class="ctr-cell">
-            <div class="ctr-lbl">تعداد لاگ‌ها</div>
-            <div class="ctr-val" id="import-count-logs">0</div>
-        </div>
-        <div class="ctr-cell">
-            <div class="ctr-lbl">بازه زمانی</div>
-            <div class="ctr-val" id="import-range-logs" style="font-size:12px">—</div>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">چه داده‌هایی وارد شوند؟</label>
-        <div id="import-table-list" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--bg3)">
-          <!-- Checkbox tables are filled with JS -->
-        </div>
-        <div style="font-size:10px;color:var(--text3);margin-top:6px;line-height:1.7">
-          پیشنهاد: برای انتقال کامل تاریخچه، «لاگ‌ها»، «شمارنده‌ها»، «تاریخچه تونر» و بخش‌های Yield Engine را انتخاب کنید.
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">فیلتر پرینترها (انتخاب کنید)</label>
-        <div style="display:flex;gap:8px;margin-bottom:8px">
-          <button class="btn btn-sm" type="button" onclick="setImportPrintersChecked(true)">انتخاب همه</button>
-          <button class="btn btn-sm" type="button" onclick="setImportPrintersChecked(false)">لغو همه</button>
-        </div>
-        <div id="import-printer-list" style="max-height:150px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:10px; background:var(--bg3)">
-          <!-- Checkboxes are populated with JS -->
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="import-filter-start" class="form-label">فیلتر تاریخ (اختیاری)</label>
-        <div style="display:flex; gap:8px">
-          <input type="date" id="import-filter-start" class="form-input" placeholder="شروع">
-          <input type="date" id="import-filter-end" class="form-input" placeholder="پایان">
-        </div>
-        <div style="font-size:10px;color:var(--text3);margin-top:6px">روی جدول‌هایی اعمال می‌شود که ستون تاریخ دارند.</div>
-      </div>
-
-      <div class="form-group">
-        <label for="import-duplicate-mode" class="form-label">مدیریت داده‌های تکراری</label>
-        <select id="import-duplicate-mode" class="form-input">
-          <option value="skip" selected>رد کردن رکوردهای تکراری (پیشنهادی)</option>
-          <option value="replace">جایگزینی برای جدول‌های baseline/profile</option>
-          <option value="allow">ورود همه رکوردها حتی اگر تکراری باشند</option>
+      <div id="toner-reset-chip-note" class="ui-alert ui-alert--warn" style="display:none"></div>
+      <div class="ui-field">
+        <label for="toner-reset-reason" class="ui-label">علت تعویض یا شارژ کارتریج</label>
+        <select id="toner-reset-reason" class="ui-select" onchange="updateTonerResetReasonHint()">
+          <option value="empty" selected>🫙 خالی شدن تونر / کم‌رنگ و سفید شدن چاپ</option>
+          <option value="dirty">🧹 کثیف بودن چاپ / خرابی قطعات کارتریج (Canon · HP · Brother)</option>
         </select>
+        <div id="toner-reset-reason-hint" class="ui-hint"></div>
+      </div>
+      <div class="ui-field">
+        <label for="toner-reset-level" class="ui-label">درصد جدید کارتریج جایگزین / شارژشده (۰–۱۰۰)</label>
+        <input id="toner-reset-level" type="number" min="0" max="100" value="100" class="ui-input ui-ltr">
+      </div>
+    </div>
+    <div class="ui-modal__footer">
+      <button class="ui-btn ui-btn--ghost" onclick="closeTonerResetModal()">انصراف</button>
+      <button class="ui-btn ui-btn--success" onclick="submitTonerReset()">تأیید و ثبت</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL: IMPORT DATABASE ══ -->
+<div class="modal-overlay" id="modal-import-db">
+  <div class="ui-modal ui-modal--xl">
+    <div class="ui-modal__header">
+      <div>
+        <h3 class="ui-modal__title">📥 بارگذاری داده از فایل .db</h3>
+        <p class="ui-modal__hint">کاربران و تنظیمات امنیتی وارد نمی‌شوند؛ این ابزار برای تاریخچه، شمارنده‌ها و داده‌های Yield Engine است.</p>
+      </div>
+      <button type="button" class="ui-modal__close" aria-label="بستن" onclick="closeImportModal()">×</button>
+    </div>
+    <div class="ui-modal__body">
+      <!-- Step 1 -->
+      <div id="import-step-1" class="ui-stack">
+        <div class="ui-field">
+          <label for="import-db-file" class="ui-label">فایل دیتابیس (logs.db)</label>
+          <input type="file" id="import-db-file" class="ui-input" accept=".db">
+        </div>
+        <div class="form-actions">
+          <button class="ui-btn ui-btn--danger" onclick="closeImportModal()">انصراف</button>
+          <button class="ui-btn ui-btn--primary" onclick="analyzeImportFile()">تحلیل فایل…</button>
+        </div>
       </div>
 
-      <label for="import-create-backup" style="display:flex;align-items:flex-start;gap:8px;font-size:11px;color:var(--text2);line-height:1.7;margin-bottom:12px">
-        <input type="checkbox" id="import-create-backup" checked style="margin-top:3px">
-        <span>قبل از import از دیتابیس فعلی backup بگیر. این گزینه برای جلوگیری از از دست رفتن داده‌ها پیشنهاد می‌شود.</span>
-      </label>
+      <!-- Step 2 -->
+      <div id="import-step-2" class="ui-stack" style="display:none">
+        <div class="ui-modal__section-title" id="import-summary">خلاصه داده‌های یافت شده</div>
+        <div class="ui-grid">
+          <div class="ui-span-6">{{ ui.kpi('تعداد لاگ‌ها', 'import-count-logs', value='0') }}</div>
+          <div class="ui-span-6">{{ ui.kpi('بازه زمانی', 'import-range-logs') }}</div>
+        </div>
 
-      <div class="import-warning" style="border:1px solid rgba(255,215,64,.25);background:rgba(255,215,64,.07);border-radius:8px;padding:10px;font-size:11px;color:var(--text2);line-height:1.8;margin-bottom:12px">
-        کاربران و تنظیمات امنیتی وارد نمی‌شوند. این ابزار برای انتقال لاگ‌ها، شمارنده‌ها، تاریخچه تونر، سنسورها و داده‌های Yield Engine است.
-      </div>
+        <div class="ui-field">
+          <span class="ui-label">چه داده‌هایی وارد شوند؟</span>
+          <div id="import-table-list" class="ui-choice-grid"></div>
+          <span class="ui-hint">پیشنهاد: برای انتقال کامل تاریخچه، «لاگ‌ها»، «شمارنده‌ها»، «تاریخچه تونر» و بخش‌های Yield Engine را انتخاب کنید.</span>
+        </div>
 
-      <div class="form-actions">
-        <button class="btn" style="border-color:var(--red);color:var(--red)" onclick="closeImportModal()">انصراف</button>
-        <button class="btn btn-green" onclick="confirmImport()">تایید و بارگذاری دیتا</button>
+        <div class="ui-field">
+          <span class="ui-label">فیلتر پرینترها (انتخاب کنید)</span>
+          <div class="ui-row">
+            <button class="ui-btn ui-btn--sm" type="button" onclick="setImportPrintersChecked(true)">انتخاب همه</button>
+            <button class="ui-btn ui-btn--sm" type="button" onclick="setImportPrintersChecked(false)">لغو همه</button>
+          </div>
+          <div id="import-printer-list" class="ui-scroll ui-fieldset"></div>
+        </div>
+
+        <div class="ui-field">
+          <span class="ui-label">فیلتر تاریخ (اختیاری)</span>
+          <div class="ui-row">
+            <input type="date" id="import-filter-start" class="ui-input ui-ltr" placeholder="شروع">
+            <input type="date" id="import-filter-end" class="ui-input ui-ltr" placeholder="پایان">
+          </div>
+          <span class="ui-hint">روی جدول‌هایی اعمال می‌شود که ستون تاریخ دارند.</span>
+        </div>
+
+        <div class="ui-field">
+          <label for="import-duplicate-mode" class="ui-label">مدیریت داده‌های تکراری</label>
+          <select id="import-duplicate-mode" class="ui-select">
+            <option value="skip" selected>رد کردن رکوردهای تکراری (پیشنهادی)</option>
+            <option value="replace">جایگزینی برای جدول‌های baseline/profile</option>
+            <option value="allow">ورود همه رکوردها حتی اگر تکراری باشند</option>
+          </select>
+        </div>
+
+        <label class="ui-check" for="import-create-backup">
+          <input type="checkbox" id="import-create-backup" checked>
+          <span>قبل از import از دیتابیس فعلی backup بگیر. این گزینه برای جلوگیری از از دست رفتن داده‌ها پیشنهاد می‌شود.</span>
+        </label>
+
+        {{ ui.alert('کاربران و تنظیمات امنیتی وارد نمی‌شوند. این ابزار برای انتقال لاگ‌ها، شمارنده‌ها، تاریخچه تونر، سنسورها و داده‌های Yield Engine است.', 'warn') }}
+
+        <div class="form-actions">
+          <button class="ui-btn ui-btn--danger" onclick="closeImportModal()">انصراف</button>
+          <button class="ui-btn ui-btn--success" onclick="confirmImport()">تایید و بارگذاری دیتا</button>
+        </div>
       </div>
     </div>
   </div>
 </div>
-<!-- MODAL CLEAR LOGS -->
+
+<!-- ══ MODAL: CLEAR LOGS ══ -->
 <div class="modal-overlay" id="modal-clear-logs">
-  <div class="modal" style="width:400px">
-    <h3>🗑 پاکسازی رویدادها</h3>
-    <p style="font-size:12px; color:var(--text2); margin-bottom:15px">نوع رویدادهایی که قصد حذف آن‌ها را دارید انتخاب کنید:</p>
-
-    <input type="hidden" id="clear-logs-ip">
-    <div id="clear-logs-types" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:20px">
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="ALERT" checked> <span>⚠️ هشدارها</span>
-      </label>
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="STATUS" checked> <span>📡 وضعیت</span>
-      </label>
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="PRINT"> <span style="color:var(--orange)">🖨 چاپ</span>
-      </label>
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="SERVICE"> <span style="color:var(--red)">🔧 سرویس</span>
-      </label>
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="REFILL"> <span style="color:var(--red)">🔋 شارژ</span>
-      </label>
-      <label class="users-choice-item" style="min-height:auto; padding:8px 12px">
-        <input type="checkbox" value="SNMP_COUNTER_READ_ERROR"> <span>❌ خطای SNMP</span>
-      </label>
+  <div class="ui-modal ui-modal--sm">
+    <div class="ui-modal__header">
+      <div><h3 class="ui-modal__title">🗑 پاکسازی رویدادها</h3></div>
+      <button type="button" class="ui-modal__close" aria-label="بستن" onclick="closeClearLogsModal()">×</button>
     </div>
-
-    <div class="auth-alert warning" style="margin-bottom:15px; font-size:11px">
-      ⚠️ توجه: پس از حذف، بازیابی داده‌ها امکان‌پذیر نخواهد بود.
+    <div class="ui-modal__body">
+      <p class="ui-text-sm ui-muted" style="margin:0">نوع رویدادهایی که قصد حذف آن‌ها را دارید انتخاب کنید:</p>
+      <input type="hidden" id="clear-logs-ip">
+      <div id="clear-logs-types" class="ui-choice-grid">
+        <label class="ui-choice"><input type="checkbox" value="ALERT" checked><span class="ui-choice__copy"><strong>⚠️ هشدارها</strong></span></label>
+        <label class="ui-choice"><input type="checkbox" value="STATUS" checked><span class="ui-choice__copy"><strong>📡 وضعیت</strong></span></label>
+        <label class="ui-choice"><input type="checkbox" value="PRINT"><span class="ui-choice__copy"><strong>🖨 چاپ</strong></span></label>
+        <label class="ui-choice"><input type="checkbox" value="SERVICE"><span class="ui-choice__copy"><strong>🔧 سرویس</strong></span></label>
+        <label class="ui-choice"><input type="checkbox" value="REFILL"><span class="ui-choice__copy"><strong>🔋 شارژ</strong></span></label>
+        <label class="ui-choice"><input type="checkbox" value="SNMP_COUNTER_READ_ERROR"><span class="ui-choice__copy"><strong>❌ خطای SNMP</strong></span></label>
+      </div>
+      {{ ui.alert('پس از حذف، بازیابی داده‌ها امکان‌پذیر نخواهد بود.', 'warn') }}
     </div>
-
-    <div class="form-actions">
-      <button class="btn" style="border-color:var(--border);color:var(--text)" onclick="closeClearLogsModal()">انصراف</button>
-      <button class="btn btn-red" onclick="doClearLogs()">× حذف انتخاب شده‌ها</button>
+    <div class="ui-modal__footer">
+      <button class="ui-btn ui-btn--ghost" onclick="closeClearLogsModal()">انصراف</button>
+      <button class="ui-btn ui-btn--danger" onclick="doClearLogs()">× حذف انتخاب شده‌ها</button>
     </div>
   </div>
 </div>
 
-<!-- CONFIRMATION MODAL -->
+<!-- ══ MODAL: CONFIRMATION ══ -->
 <div class="modal-overlay" id="confirm-modal-overlay">
-  <div class="modal" style="width:420px">
-    <h3 id="confirm-modal-title">تایید عمل</h3>
-    <p id="confirm-modal-message" style="font-size:12px; color:var(--text2); margin-bottom:20px">آیا مطمئن هستید؟</p>
-    <div class="auth-alert warning" style="margin-bottom:15px; font-size:11px">
-      ⚠️ این عمل قابل بازگشت نخواهد بود.
+  <div class="ui-modal ui-modal--sm">
+    <div class="ui-modal__header">
+      <div><h3 class="ui-modal__title" id="confirm-modal-title">تایید عمل</h3></div>
+      <button type="button" class="ui-modal__close" aria-label="بستن"
+              onclick="document.getElementById('confirm-modal-cancel').click()">×</button>
     </div>
-    <div class="form-actions">
-      <button class="btn btn-secondary" id="confirm-modal-cancel">انصراف</button>
-      <button class="btn btn-red" id="confirm-modal-confirm">تایید و حذف</button>
+    <div class="ui-modal__body">
+      <p id="confirm-modal-message" class="ui-text-sm ui-muted" style="margin:0">آیا مطمئن هستید؟</p>
+      {{ ui.alert('این عمل قابل بازگشت نخواهد بود.', 'warn') }}
+    </div>
+    <div class="ui-modal__footer">
+      <button class="ui-btn ui-btn--ghost" id="confirm-modal-cancel">انصراف</button>
+      <button class="ui-btn ui-btn--danger" id="confirm-modal-confirm">تایید و حذف</button>
     </div>
   </div>
 </div>
 
 {% endblock %}
-

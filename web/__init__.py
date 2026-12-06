@@ -84,7 +84,7 @@ def create_app() -> Flask:
         MAIL_OAUTH_REFRESH_TOKEN=settings.MAIL_OAUTH_REFRESH_TOKEN,
         GOOGLE_CLIENT_ID=settings.GOOGLE_CLIENT_ID,
         GOOGLE_CLIENT_SECRET=settings.GOOGLE_CLIENT_SECRET,
-        ASSET_VERSION=os.getenv("ASSET_VERSION", "20261107-dashboard-status-v8"),
+        ASSET_VERSION=os.getenv("ASSET_VERSION", "20261206-ui-system-v3"),
     )
 
     init_auth(app)

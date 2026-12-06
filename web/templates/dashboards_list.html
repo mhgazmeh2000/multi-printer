@@ -1,164 +1,185 @@
+{#
+  @file:         web/templates/dashboards_list.html
+  @brief:        Custom dashboards list (create / open / delete).
+  @details:      Responsibilities: Render the page shell and the empty state; the cards are
+                 built by buildDashboardCard() with DOM nodes (textContent), never innerHTML.
+  @dependencies: template base.html, macros _ui.html, /api/dashboards
+  @notes:        Components: ui-toolbar, ui-auto-grid, ui-panel, ui-empty, ui-modal.
+#}
+
 {% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
 
 {% block title %}مدیریت داشبوردها - PrintGuard{% endblock %}
 
 {% block content %}
-<div style="padding: 24px 32px; max-width: 1400px; margin: 0 auto;">
-  <!-- Header -->
-  <div id="dashboards-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px;">
-    <div>
-      <h2 style="margin:0 0 6px; color:var(--text); font-size:22px; display:flex; align-items:center; gap:8px;">
-        <span>📊</span> مدیریت داشبوردهای سفارشی (فاز J)
-      </h2>
-      <div style="color:var(--text3); font-size:13px;">طراحی، چیدمان و مشاهده داشبوردهای پایش و تحلیل داده‌های سازمان</div>
-    </div>
-    <div style="display:flex; gap:12px; align-items:center;">
-      <button class="btn btn-cyan" onclick="if(window.PrintGuardTours) window.PrintGuardTours.startDashboardIntroTour(true);" title="راهنمای تعاملی این صفحه">راهنما 💡</button>
-      <a href="/dashboards/preview-panels" class="btn" style="text-decoration:none;">پیش‌نمایش پنل‌ها 📈</a>
-      {% if current_user.role in ['admin', 'manager'] %}
-      <button id="btn-new-dashboard" class="btn btn-green" onclick="openCreateModal()">＋ ایجاد داشبورد جدید</button>
-      {% endif %}
-      <a href="/" class="btn" style="text-decoration:none;">پایش پرینترها 🖨</a>
-    </div>
-  </div>
+{{ ui.page_start() }}
 
-  <!-- Dashboards Grid -->
-  <div id="dashboards-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:20px;">
-    <div style="grid-column: 1 / -1; padding:40px; text-align:center; color:var(--text3);">در حال دریافت اطلاعات داشبوردها...</div>
-  </div>
-</div>
+  {% call ui.toolbar('مدیریت داشبوردهای سفارشی', 'طراحی، چیدمان و مشاهده داشبوردهای پایش و تحلیل داده‌های سازمان', '📊') %}
+    <button class="ui-btn" type="button"
+            onclick="if(window.PrintGuardTours) window.PrintGuardTours.startDashboardIntroTour(true);"
+            title="راهنمای تعاملی این صفحه">راهنما 💡</button>
+    <a class="ui-btn" href="/dashboards/preview-panels">پیش‌نمایش پنل‌ها 📈</a>
+    {% if current_user.role in ['admin', 'manager'] %}
+    <button id="btn-new-dashboard" class="ui-btn ui-btn--success" type="button" onclick="openCreateModal()">＋ ایجاد داشبورد جدید</button>
+    {% endif %}
+    <a class="ui-btn" href="/">پایش پرینترها 🖨</a>
+  {% endcall %}
 
-<!-- Modal: Create Dashboard -->
-<div class="modal-overlay" id="modal-create-dash" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:9999; align-items:center; justify-content:center;">
-  <div class="card" style="width:480px; max-width:90%; background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:24px; box-shadow:0 12px 36px rgba(0,0,0,0.6);">
-    <h3 style="margin:0 0 16px; color:var(--text); font-size:18px;">ایجاد داشبورد سازمانی جدید</h3>
-    
-    <div style="margin-bottom:14px;">
-      <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:6px;">عنوان داشبورد *</label>
-      <input type="text" id="dash-new-title" class="form-input" style="width:100%; box-sizing:border-box;" placeholder="مثال: داشبورد اجرایی مدیران / پایش تونرها" />
+  {{ ui.content_start() }}
+    <div class="ui-empty" id="dashboards-loading">
+      <div class="ui-empty__icon" aria-hidden="true">⏳</div>
+      <div class="ui-empty__title">در حال دریافت اطلاعات داشبوردها…</div>
     </div>
 
-    <div style="margin-bottom:20px;">
-      <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:6px;">توضیحات</label>
-      <textarea id="dash-new-desc" class="form-input" style="width:100%; height:75px; box-sizing:border-box;" placeholder="توضیح کوتاه درباره هدف این داشبورد..."></textarea>
+    <div class="ui-empty" id="dashboards-empty" hidden>
+      <div class="ui-empty__icon" aria-hidden="true">📊</div>
+      <div class="ui-empty__title">هیچ داشبورد سفارشی هنوز ایجاد نشده است</div>
+      <div class="ui-empty__hint">می‌توانید با زدن دکمه «ایجاد داشبورد جدید» اولین داشبورد اختصاصی خود را بسازید.</div>
+      <button class="ui-btn ui-btn--primary" type="button" onclick="openCreateModal()">＋ اولین داشبورد را بسازید</button>
     </div>
 
-    <div style="display:flex; justify-content:flex-end; gap:10px;">
-      <button class="btn" onclick="closeCreateModal()">انصراف</button>
-      <button class="btn btn-cyan" onclick="submitCreateDashboard()">ثبت و ورود به محیط طراحی</button>
-    </div>
-  </div>
-</div>
+    <div id="dashboards-grid" class="ui-auto-grid" aria-live="polite"></div>
 
+    <div class="ui-alert ui-alert--danger" id="dashboards-error" hidden></div>
+  {{ ui.content_end() }}
+
+  {{ ui.modal_start('modal-create-dash', 'ایجاد داشبورد سازمانی جدید', 'عنوان و توضیح داشبورد را وارد کنید؛ پس از ثبت به محیط طراحی می‌روید.', 'ui-modal--sm', close_hook='closeCreateModal') }}
+    <div class="ui-field">
+      <label class="ui-label" for="dash-new-title">عنوان داشبورد *</label>
+      <input type="text" id="dash-new-title" class="ui-input" placeholder="مثال: داشبورد اجرایی مدیران / پایش تونرها">
+    </div>
+    <div class="ui-field">
+      <label class="ui-label" for="dash-new-desc">توضیحات</label>
+      <textarea id="dash-new-desc" class="ui-textarea" placeholder="توضیح کوتاه درباره هدف این داشبورد…"></textarea>
+    </div>
+  {% call ui.modal_end('انصراف', 'closeCreateModal') %}
+    <button class="ui-btn ui-btn--primary" type="button" onclick="submitCreateDashboard()">ثبت و ورود به محیط طراحی</button>
+  {% endcall %}
+
+{{ ui.page_end() }}
+{% endblock %}
+
+{% block scripts %}
 <script>
+const dashRoot = {
+  grid: document.getElementById('dashboards-grid'),
+  loading: document.getElementById('dashboards-loading'),
+  empty: document.getElementById('dashboards-empty'),
+  error: document.getElementById('dashboards-error'),
+};
+
+function setDashboardsError(message) {
+  if (!dashRoot.error) return;
+  dashRoot.error.hidden = !message;
+  dashRoot.error.textContent = message || '';
+}
+
+function buildDashboardCard(dashboard) {
+  const card = document.createElement('article');
+  card.className = 'ui-panel';
+
+  const head = document.createElement('header');
+  head.className = 'ui-panel__head';
+  const title = document.createElement('h3');
+  title.className = 'ui-panel__title';
+  title.textContent = dashboard.title;
+  const star = document.createElement('span');
+  star.className = 'ui-badge ' + (dashboard.is_starred ? 'ui-badge--warn' : 'ui-badge--neutral');
+  star.textContent = dashboard.is_starred ? '⭐ نشان‌شده' : '☆ نشان‌دار';
+  head.append(title, star);
+
+  const body = document.createElement('div');
+  body.className = 'ui-panel__body ui-stack ui-stack--tight';
+  const description = document.createElement('p');
+  description.className = 'ui-text-sm ui-muted';
+  description.style.margin = '0';
+  description.textContent = dashboard.description || 'بدون توضیحات';
+  const uid = document.createElement('div');
+  uid.className = 'ui-text-xs ui-mono ui-ltr';
+  uid.textContent = 'UID: ' + dashboard.uid;
+  body.append(description, uid);
+
+  const foot = document.createElement('footer');
+  foot.className = 'ui-panel__foot';
+  const open = document.createElement('a');
+  open.className = 'ui-btn ui-btn--primary ui-btn--sm';
+  open.href = '/dashboards/' + encodeURIComponent(dashboard.uid);
+  open.textContent = 'نمایش';
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'ui-btn ui-btn--danger ui-btn--sm ui-spacer';
+  remove.textContent = 'حذف';
+  remove.addEventListener('click', () => deleteDashboard(dashboard.uid));
+  foot.append(open, remove);
+
+  card.append(head, body, foot);
+  return card;
+}
+
 async function loadDashboards() {
-  const grid = document.getElementById("dashboards-grid");
+  setDashboardsError('');
+  dashRoot.loading.hidden = false;
+  dashRoot.empty.hidden = true;
   try {
-    const res = await fetch("/api/dashboards", { headers: { "Accept": "application/json" } });
-    if (!res.ok) throw new Error("خطا در دریافت داشبوردها");
+    const res = await fetch('/api/dashboards', { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error('خطا در دریافت داشبوردها');
     const data = await res.json();
     const items = data.dashboards || [];
 
-    if (items.length === 0) {
-      grid.innerHTML = `
-        <div style="grid-column: 1 / -1; padding:60px; text-align:center; background:var(--bg2); border:1px dashed var(--border); border-radius:12px;">
-          <div style="font-size:36px; margin-bottom:10px;">📊</div>
-          <div style="color:var(--text); font-weight:600; font-size:16px;">هیچ داشبورد سفارشی هنوز ایجاد نشده است</div>
-          <div style="color:var(--text3); font-size:13px; margin:8px 0 18px;">می‌توانید با زدن دکمه «ایجاد داشبورد جدید» اولین داشبورد اختصاصی خود را بسازید.</div>
-          <button class="btn btn-cyan" onclick="openCreateModal()">＋ اولین داشبورد را بسازید</button>
-        </div>
-      `;
-      return;
-    }
-
-    grid.innerHTML = "";
-    items.forEach(d => {
-      const card = document.createElement("div");
-      card.className = "card";
-      card.style.cssText = "background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:18px; display:flex; flex-direction:column; justify-content:space-between; gap:14px;";
-
-      card.innerHTML = `
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h4 style="margin:0; font-size:16px; color:var(--text);">${d.title}</h4>
-            <span style="font-size:18px; cursor:pointer;" title="نشان‌دار کردن">${d.is_starred ? '⭐' : '☆'}</span>
-          </div>
-          <p style="margin:0; color:var(--text3); font-size:12px; line-height:1.5;">${d.description || "بدون توضیحات"}</p>
-        </div>
-        <div style="border-top:1px solid rgba(255,255,255,0.05); padding-top:12px; display:flex; justify-content:space-between; align-items:center;">
-          <span style="font-size:11px; color:var(--text3); font-family:var(--mono);">شناسه: ${d.uid}</span>
-          <div style="display:flex; gap:6px;">
-            <a href="/dashboards/${d.uid}" class="btn btn-cyan" style="font-size:11px; padding:4px 8px; text-decoration:none;">نمایش</a>
-            <button class="btn" style="font-size:11px; padding:4px 8px; border-color:var(--red); color:var(--red);" onclick="deleteDashboard('${d.uid}')">حذف</button>
-          </div>
-        </div>
-      `;
-      grid.appendChild(card);
-    });
+    dashRoot.loading.hidden = true;
+    dashRoot.grid.replaceChildren();
+    dashRoot.empty.hidden = items.length > 0;
+    items.forEach((item) => dashRoot.grid.appendChild(buildDashboardCard(item)));
   } catch (err) {
-    grid.innerHTML = `<div style="grid-column: 1 / -1; color:var(--red); text-align:center;">${err.message}</div>`;
+    dashRoot.loading.hidden = true;
+    setDashboardsError(err.message);
   }
 }
 
 function openCreateModal() {
-  document.getElementById("modal-create-dash").style.display = "flex";
-  document.getElementById("dash-new-title").focus();
+  document.getElementById('modal-create-dash').style.display = 'flex';
+  document.getElementById('dash-new-title').focus();
 }
 
 function closeCreateModal() {
-  document.getElementById("modal-create-dash").style.display = "none";
-  document.getElementById("dash-new-title").value = "";
-  document.getElementById("dash-new-desc").value = "";
+  document.getElementById('modal-create-dash').style.display = 'none';
+  document.getElementById('dash-new-title').value = '';
+  document.getElementById('dash-new-desc').value = '';
 }
 
 async function submitCreateDashboard() {
-  const title = document.getElementById("dash-new-title").value.trim();
-  const desc = document.getElementById("dash-new-desc").value.trim();
-  if (!title) {
-    alert("لطفاً عنوان داشبورد را وارد نمایید.");
-    return;
-  }
+  const title = document.getElementById('dash-new-title').value.trim();
+  const description = document.getElementById('dash-new-desc').value.trim();
+  if (!title) { alert('لطفاً عنوان داشبورد را وارد نمایید.'); return; }
 
   try {
-    const res = await fetch("/api/dashboards", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": window.CSRF_TOKEN || "",
-      },
-      body: JSON.stringify({ title, description: desc }),
+    const res = await apiFetch('/api/dashboards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, description }),
     });
-
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || "خطا در ایجاد داشبورد");
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'خطا در ایجاد داشبورد');
     }
-
-    const created = await res.json();
     closeCreateModal();
     loadDashboards();
-  } catch (e) {
-    alert(e.message);
-  }
+  } catch (e) { setDashboardsError(e.message); }
 }
 
 async function deleteDashboard(uid) {
-  if (!confirm(`آیا از حذف این داشبورد اطمینان دارید؟`)) return;
+  if (!confirm('آیا از حذف این داشبورد اطمینان دارید؟')) return;
   try {
-    const res = await fetch(`/api/dashboards/${uid}`, {
-      method: "DELETE",
-      headers: { "X-CSRFToken": window.CSRF_TOKEN || "" },
-    });
+    const res = await apiFetch('/api/dashboards/' + encodeURIComponent(uid), { method: 'DELETE' });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || "خطا در حذف داشبورد");
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'خطا در حذف داشبورد');
     }
     loadDashboards();
-  } catch (e) {
-    alert(e.message);
-  }
+  } catch (e) { setDashboardsError(e.message); }
 }
 
-document.addEventListener("DOMContentLoaded", loadDashboards);
+document.addEventListener('DOMContentLoaded', loadDashboards);
 </script>
 {% endblock %}
