@@ -300,6 +300,10 @@ def api_user_verify(user_id):
     target = User.get(user_id)
     if not target:
         return jsonify({"error": "user not found"}), 404
+    # 🔒 A user must not change their own verification flag: un-verifying
+    # themselves would lock them out of every verified-only page.
+    if int(target.id) == int(current_user.id):
+        return jsonify({"error": "نمی‌توانید وضعیت تأیید خودتان را تغییر دهید"}), 403
 
     verified = data.get("is_verified")
     if verified is None:

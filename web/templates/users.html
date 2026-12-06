@@ -553,6 +553,7 @@ function accessSummary(values, emptyLabel, options = []) {
 }
 
 function createUsersRow(user) {
+  const isSelf = String(user.id) === String(window.currentUserId);
   return `
     <tr>
       <td data-label="نام کاربری">
@@ -568,14 +569,14 @@ function createUsersRow(user) {
         </div>
       </td>
       <td data-label="نقش">
-        <select class="ui-select ui-ltr user-role-select" data-user-id="${user.id}" data-initial-role="${user.role}">
+        <select class="ui-select ui-ltr user-role-select" data-user-id="${user.id}" data-initial-role="${user.role}"${isSelf ? ' disabled title="نقش حساب جاری قابل تغییر نیست"' : ''}>
           <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>admin</option>
           <option value="manager" ${user.role === 'manager' ? 'selected' : ''}>manager</option>
           <option value="viewer" ${user.role === 'viewer' ? 'selected' : ''}>viewer</option>
         </select>
       </td>
       <td data-label="تأیید">
-        <button class="ui-btn ${user.is_verified ? 'ui-btn--success' : 'ui-btn--warn'} ui-btn--sm users-verify-btn" onclick="toggleVerify(event, ${user.id}, ${user.is_verified ? 'false' : 'true'})">
+        <button class="ui-btn ${user.is_verified ? 'ui-btn--success' : 'ui-btn--warn'} ui-btn--sm users-verify-btn"${isSelf ? ' disabled title="وضعیت تأیید حساب جاری قابل تغییر نیست"' : ''} onclick="toggleVerify(event, ${user.id}, ${user.is_verified ? 'false' : 'true'})">
           ${user.is_verified ? 'Verified' : 'Pending'}
         </button>
       </td>
