@@ -45,7 +45,9 @@ class CounterDiagnosticsTests(unittest.TestCase):
         reads = [{'source': 'toshiba:print_bw', 'raw_value': 8004,
                   'started_at': '2026-11-07T12:00:01Z', 'finished_at': '2026-11-07T12:00:02Z'}]
         e = self.run_counter(10005, 2000, 8004, reads)
-        self.assertEqual((e['pages'], e['color'], e['split_delta']), (5, 'نامشخص', 4))
+        # The colour counter did not move, so the missing page is black-and-white even
+        # though the split sum (4) is one short of the snapshot delta (5).
+        self.assertEqual((e['pages'], e['color'], e['split_delta']), (5, 'سیاه‌سفید', 4))
         d = e['counter_diagnostic']
         self.assertEqual(d['previous'], {'total': 10000, 'full_color': 2000, 'black_white': 8000})
         self.assertEqual(d['current'], {'total': 10005, 'full_color': 2000, 'black_white': 8004})

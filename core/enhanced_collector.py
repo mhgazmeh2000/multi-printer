@@ -953,7 +953,16 @@ def _collect_toshiba_job_data(ip: str, community: str, snmp_version: int, total:
 
     # To register the event, we rely on the raw total and do not include the twin in the pages calculation
     # Because in some Toshiba models, the two-phase update causes duplicate PRINT.
-    bw_for_event = print_bw_raw if isinstance(print_bw_raw, int) and print_bw_raw > 0 else (max(0, total - (color or 0)) if total is not None else None)
+    # The black-and-white side is the complement of the colour counter in the *same* family as `total`.
+    # The raw `print_bw` counter is not aligned with `total`: it lags by a few pages and can even go
+    # down (172.16.8.51: 58927 → 58856), which made every poll look like "split unreliable" and pushed
+    # real print pages into the unknown colour bucket. Keep the raw value only as a fallback.
+    if total is not None and color is not None and 0 <= color <= total:
+        bw_for_event = total - color
+    elif isinstance(print_bw_raw, int) and print_bw_raw >= 0:
+        bw_for_event = print_bw_raw
+    else:
+        bw_for_event = None
     scan_fc = _read_toshiba_value(ip, community, "scan_fc", snmp_version, default=None)
     scan_bw = _read_toshiba_value(ip, community, "scan_bw", snmp_version, default=None)
     scan_net_fc = _read_toshiba_value(ip, community, "scan_net_fc", snmp_version, default=None)

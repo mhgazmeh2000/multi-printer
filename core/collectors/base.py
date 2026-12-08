@@ -1304,8 +1304,11 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
             if actual_delta <= dynamic_max_delta:
                 total_delta = actual_delta
                 split_unavailable = full_color is None and black_white is None
-                color_unknown = partial_negative or mismatch or split_unavailable
                 counter_mismatch = partial_negative or mismatch
+                # A split that does not add up blurs the page count, not the colour:
+                # when the colour counter did not move at all, nothing colour was printed
+                # in this window, so the pages are black-and-white.
+                color_unknown = split_unavailable or not (delta_fc == 0 and delta_bw > 0)
                 delta_fc = 0
                 delta_bw = actual_delta
                 if counter_mismatch:
@@ -1412,8 +1415,10 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
             # Regenerate message from corrected total_delta
             delta_fc = 0
             delta_bw = total_delta
-            color_unknown = True
             counter_mismatch = True
+            # The colour is still known when the colour counter stayed put during this
+            # poll: only the black-and-white counter (or a lagging copy of it) moved.
+            color_unknown = not (raw_delta_fc == 0 and raw_delta_bw > 0)
         if color_unknown:
             msg = f"{total_delta} صفحه چاپ شد (تفکیک رنگ نامطمئن)"
             color = "نامشخص"
