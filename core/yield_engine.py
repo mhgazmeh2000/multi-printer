@@ -102,6 +102,12 @@ FROZEN_CHIP_FINE_PCT = 0.20
 FROZEN_CHIP_FINE_MIN_PAGES = 250
 FROZEN_CHIP_COARSE_PCT = 0.35
 FROZEN_CHIP_COARSE_MIN_PAGES = 400
+# Colour cartridges are only dead-reckoned once they have a real capacity basis and enough
+# printed pages to tell a frozen chip from whole-percent quantisation. Real case: TOSHIBA
+# e-STUDIO2555 yellow sat at 89% on the chip, was auto-frozen against the generic 2,000-page
+# default, and then displayed 0% while SNMP still reported 89%.
+AUTO_FREEZE_MIN_PAGES = 500
+AUTO_FREEZE_UNTRUSTED_SOURCES = ("", "default", "forced_estimate")
 OVERRUN_ALERT_PCT = 0.15
 OVERRUN_ALERT_MIN_PAGES = 150
 DIRTY_PARTIAL_MIN_DROP_PCT = 25
@@ -120,6 +126,27 @@ def _frozen_chip_page_threshold(printer_model: str, ref_capacity: Optional[int])
     if spec.typical_step_pct >= 5.0:
         return max(FROZEN_CHIP_COARSE_MIN_PAGES, int(round(FROZEN_CHIP_COARSE_PCT * cap)))
     return max(FROZEN_CHIP_FINE_MIN_PAGES, int(round(FROZEN_CHIP_FINE_PCT * cap)))
+
+
+def _auto_freeze_allowed(state: dict, color: str, pages_delta: int) -> bool:
+    """Whether a stuck colour level may be replaced by a dead-reckoned level.
+
+    Black keeps the previous rule: its pages come from the total counter, so the estimate
+    and the capacity anchor share one basis. A colour cartridge is only frozen when
+
+    - the stored capacity is a real basis (catalog/device/learned) and not the generic
+      default 2,000, which would invent the very level it is meant to replace, and
+    - at least AUTO_FREEZE_MIN_PAGES were printed since the anchor, so a whole-percent
+      step that simply has not arrived yet is not mistaken for a dead chip.
+    """
+    if color == "black":
+        return True
+    source = str(state.get("yield_source") or "").strip().lower()
+    if source in AUTO_FREEZE_UNTRUSTED_SOURCES:
+        return False
+    if _to_int(state.get("yield_per_page"), 0) <= 0:
+        return False
+    return pages_delta >= AUTO_FREEZE_MIN_PAGES
 
 
 def _normalize_replacement_reason(reason: Optional[str]) -> Optional[str]:
@@ -2119,7 +2146,8 @@ def process_cartridge_snapshot(*, ip: str, color: str, printer_model: str, cartr
             eff_ypp = _to_int(state.get("yield_per_page"), rated_capacity or DEFAULT_YIELD_PER_PAGE)
             ref_for_freeze = rated_capacity or eff_ypp or DEFAULT_YIELD_PER_PAGE
             freeze_thresh = _frozen_chip_page_threshold(printer_model, ref_for_freeze)
-            if level_i is not None and level_i > 0 and pages_delta >= freeze_thresh:
+            if (_auto_freeze_allowed(state, color, pages_delta)
+                    and level_i is not None and level_i > 0 and pages_delta >= freeze_thresh):
                 est_drop = int(round(pages_delta * 100.0 / max(eff_ypp, 1)))
                 virt_lv = max(0, min(100, anchor_level - est_drop))
                 exp_empty = int(round(eff_ypp * (min(max(anchor_level, 1), 100) / 100.0)))
