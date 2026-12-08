@@ -6,7 +6,7 @@ Pre-built Grafana dashboard for monitoring printer fleet cartridge status, chang
 
 The application and the monitoring services have separate ports and roles:
 
-- The printer-monitor Flask application exposes its own `/metrics` endpoint on **5050**.
+- The printer-monitor Flask application exposes its own `/metrics` endpoint on its **web port** (`FLASK_PORT`): `5050` by default in `config/settings.py`, `5053` when `FLASK_PORT` is overridden or `run.py` falls back to its default. Whatever the app actually listens on is the port Prometheus must scrape.
 - Prometheus scrapes the application and SNMP exporter, and serves the HTTP API on **9090**. Grafana must use this Prometheus API, not the Flask port.
 - `monitoring/prometheus/prometheus.yml` is the supplied scrape configuration. Replace its example printer address (`192.0.2.10`) with the printer's actual IP and set the appropriate `snmp_module` from `monitoring/snmp.yml`.
 
@@ -18,17 +18,13 @@ snmp_exporter.exe --config.file=monitoring\snmp.yml --web.listen-address=:9116
 prometheus.exe --config.file=monitoring\prometheus\prometheus.yml --web.listen-address=:9090
 ```
 
-Set `PROMETHEUS_URL` in the Grafana process environment before Grafana starts. For Grafana and Prometheus on the same host, the default is:
-
-```bat
-set PROMETHEUS_URL=http://localhost:9090
-```
+Grafana gets the address from `provisioning/datasources/prometheus.yml`, not from a runtime setting: its `url` is already `http://localhost:9090` for Grafana and Prometheus on the same host. Change that `url` if Prometheus lives elsewhere. (Grafana provisioning does interpolate `$PROMETHEUS_URL`, but only if you write it in the file, and it has no default fallback — an unset variable would leave the URL empty.)
 
 For a Windows service, configure the same variable in that service's environment. If Grafana runs in a container, `localhost` refers to the container; set `PROMETHEUS_URL` to a host address reachable from Grafana instead.
 
 ## Docker Quick Start (optional)
 
-Make sure Prometheus and the SNMP exporter are also running and set `PROMETHEUS_URL` for Grafana to a reachable Prometheus HTTP API address.
+Make sure Prometheus and the SNMP exporter are also running. Inside a container `localhost` is the container itself, so set `url` in `provisioning/datasources/prometheus.yml` to an address reachable from Grafana (for example `http://host.docker.internal:9090` on Docker Desktop).
 
 ```bash
 # Start the printer monitor server (Flask /metrics on port 5050)
@@ -42,7 +38,6 @@ docker run -d \
   -v $(pwd)/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources \
   -v $(pwd)/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards \
   -v $(pwd)/grafana/dashboards:/var/lib/grafana/dashboards \
-  -e PROMETHEUS_URL=http://host.docker.internal:9090 \
   grafana/grafana:latest
 ```
 

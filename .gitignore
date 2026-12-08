@@ -112,3 +112,23 @@ node_modules/
 # Private fleet exports and local yield replay results (never commit telemetry).
 /yield-v2-diagnostic*.json
 /yield-v2-replay*.json
+
+# ===== Local scratch artifacts — never commit =====
+# One-off debugging captures (sortable/section audits, stray .txt dumps)
+*_after_sortable.txt
+sortable_dependents.txt
+# Temporary HTML snapshots and manual page backups
+*_tmp.html
+*_backup.html
+# Raw diffs and captured logs belong in commits/issues, not the repo
+*.diff
+*.log
+# OS/editor-style temp previews (.tmp-menu-real.png, ...)
+.tmp-*
+.tmp_*
+# pytest scratch directories created by tests that write generated SNMP/OID files
+.pytest_tmp/
+# Manual pre-edit source snapshots (DB dumps are covered by /backups/)
+.backup/
+# Hand-off bundle: a .patch plus copies of already-tracked CSS assets
+/files/

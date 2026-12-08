@@ -113,6 +113,8 @@
         })();
     </script>
     {% block global_scripts %}{% endblock %}
+    <!-- event filter: one shared component for every page (dashboard + security) -->
+    <script src="{{ url_for('static', filename='js/log-filter.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>
     {% if load_dashboard_scripts | default(true) %}
     <!-- بارگذاری Sortable قبل از dashboard.js -->
     <script src="{{ url_for('static', filename='js/Sortable.min.js', v=config.get('ASSET_VERSION', '20260609-2')) }}"></script>

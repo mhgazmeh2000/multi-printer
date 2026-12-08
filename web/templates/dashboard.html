@@ -66,7 +66,7 @@
     <div class="topbar-more" id="topbar-more">
       <button class="btn-icon topbar-more-btn" id="topbar-more-btn" onclick="toggleTopbarMenu()" title="تنظیمات و منو"
               aria-label="تنظیمات و منو" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-dropdown">
-        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg>
       </button>
       <div class="ui-menu ui-menu--popover" id="topbar-dropdown" role="menu" aria-labelledby="topbar-more-btn">
         <div class="ui-menu__head">
@@ -176,24 +176,22 @@
         <div class="section-title">📋 آخرین رویدادها (همه پرینترها)</div>
 
         <div class="log-toolbar">
-          <div class="log-filter ui-pills" id="global-filter" role="group" aria-label="فیلتر نوع رویداد">
-            <button class="filter-btn ui-pill is-active" onclick="filterLog('all',this,'global-log')">همه</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('ALERT',this,'global-log')">هشدار</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('PRINT',this,'global-log')">چاپ</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('STATUS',this,'global-log')">وضعیت</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('SERVICE',this,'global-log')">🔧 سرویس</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('REFILL',this,'global-log')">🖨 شارژ</button>
-            <button class="filter-btn ui-pill" onclick="filterLog('CARTRIDGE_CHANGED',this,'global-log')">🔄 کارتریج</button>
-          </div>
+          {# The filter is the shared component in js/log-filter.js, so this toolbar and the
+             per-device "رویدادهای این دستگاه" toolbar stay one single pattern. #}
+          <div id="global-filter-slot"></div>
           <span class="log-count ui-text-xs" id="global-log-count" aria-live="polite"></span>
           <input type="datetime-local" id="log-start" class="ui-input ui-mono" title="شروع بازه">
           <input type="datetime-local" id="log-end" class="ui-input ui-mono" title="پایان بازه">
           <button class="ui-btn" onclick="applyDateFilter(null)">🔍 اعمال فیلتر</button>
 
           <div class="dropdown" id="global-export-dropdown">
-            <button class="ui-btn ui-btn--warn dropdown-toggle" onclick="toggleDropdown('global-export-dropdown')">📥 خروجی گزارش‌ها ▼</button>
-            <div class="dropdown-menu">
-              <button class="dropdown-item" onclick="exportLogsWithRange(null, 'excel')">📊 Excel (بازه انتخابی)</button>
+            <div class="split-btn" role="group" aria-label="خروجی گزارش‌ها">
+              <button type="button" class="split-btn-main" onclick="exportRangeExcel()" title="خروجی Excel از بازهٔ انتخاب‌شده">📥 خروجی</button>
+              <button type="button" class="split-btn-toggle" onclick="toggleDropdown('global-export-dropdown')"
+                      aria-haspopup="menu" aria-expanded="false" aria-controls="global-export-menu" title="سایر قالب‌های خروجی" aria-label="سایر قالب‌های خروجی">▼</button>
+            </div>
+            <div class="dropdown-menu" id="global-export-menu" role="menu">
+              <button class="dropdown-item" role="menuitem" onclick="exportLogsWithRange(null, 'excel')">📊 Excel (بازه انتخابی)</button>
               <button class="dropdown-item" onclick="exportLogsWithRange(null, 'csv')">📄 CSV (بازه انتخابی)</button>
               <hr class="ui-menu__divider">
               <button class="dropdown-item" onclick="exportLogExcel()">📈 کل لاگ (Excel)</button>

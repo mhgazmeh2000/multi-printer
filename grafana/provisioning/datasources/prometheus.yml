@@ -8,7 +8,10 @@
 
 # Grafana datasource provisioning
 # Copy this to /etc/grafana/provisioning/datasources/ or your Grafana data dir
-# Adjust 'url' to your printer server address
+# 'url' must point at the PROMETHEUS HTTP API (default port 9090), never at the
+# Flask application port: the app only serves /metrics, it is not a Prometheus server.
+# For Prometheus on another host, change 'url' (provisioning also interpolates
+# environment variables, e.g. url: $PROMETHEUS_URL, but there is no default fallback).
 
 apiVersion: 1
 
@@ -16,7 +19,9 @@ datasources:
   - name: Printer-Metrics
     type: prometheus
     access: proxy
-    url: http://localhost:5050
+    # uid is referenced by grafana/dashboards/cartridge-monitoring.json
+    uid: printguard-prometheus
+    url: http://localhost:9090
     isDefault: true
     editable: true
     jsonData:

@@ -61,13 +61,18 @@ function closeTopbarMenu() {
 // ─── Generic dropdown system ───
 function toggleDropdown(id) {
   const el = document.getElementById(id);
-  if (el) {
-    // Close the other dropdowns
-    document.querySelectorAll('.dropdown').forEach(d => {
-      if (d.id !== id) d.classList.remove('open');
-    });
-    el.classList.toggle('open');
-  }
+  if (!el) return;
+  const willOpen = !el.classList.contains('open');
+  // Close the other dropdowns
+  document.querySelectorAll('.dropdown').forEach(d => {
+    if (d.id === id) return;
+    d.classList.remove('open');
+    const t = d.querySelector('[aria-expanded]');
+    if (t) t.setAttribute('aria-expanded', 'false');
+  });
+  el.classList.toggle('open', willOpen);
+  const toggle = el.querySelector('[aria-expanded]');
+  if (toggle) toggle.setAttribute('aria-expanded', String(willOpen));
 }
 
 document.addEventListener('click', function(e) {
@@ -235,6 +240,70 @@ let serverInfo  = {};
 
 const PAGE_SIZE = 20;
 const _pgState  = {};
+
+// ════════════════════════════════════════════════
+// EVENT FILTER — shared component (js/log-filter.js)
+// The catalog below is the printer-event set; markup, multi-select state and
+// click handling come from the one shared component, so the global toolbar,
+// the per-device toolbars and the security page all use a single pattern.
+// ════════════════════════════════════════════════
+const PRINTER_LOG_FILTER = [
+  { type: 'ALERT',             label: 'هشدارها',       icon: '⚠️' },
+  { type: 'PRINT',             label: 'چاپ',            icon: '🖨' },
+  { type: 'STATUS',            label: 'وضعیت',          icon: '📶' },
+  { type: 'SERVICE',           label: 'سرویس',          icon: '🔧' },
+  { type: 'REFILL',            label: 'شارژ کارتریج',  icon: '🖨' },
+  { type: 'CARTRIDGE_CHANGED', label: 'تعویض کارتریج', icon: '🔄' },
+];
+
+// ─── One event-toolbar pattern for every page ───────────────────────────────
+// dashboard.html renders the global toolbar by hand; the per-printer and per-sensor
+// toolbars are generated here, but with the same parts in the same order and the same
+// ui-* classes: filter → count → compact range → apply → export → clear.
+function logExportSplitHtml(logId, ip) {
+  const menuId = `${logId}-export`;
+  return `<div class="dropdown" id="${menuId}">
+          <div class="split-btn" role="group" aria-label="خروجی گزارش‌ها">
+            <button type="button" class="split-btn-main" onclick="exportLogsWithRange(${jsArg(ip)}, 'excel')" title="خروجی Excel از بازهٔ انتخاب‌شده">📥 خروجی</button>
+            <button type="button" class="split-btn-toggle" onclick="toggleDropdown(${jsArg(menuId)})"
+                    aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}-menu" title="سایر قالب‌های خروجی" aria-label="سایر قالب‌های خروجی">▼</button>
+          </div>
+          <div class="dropdown-menu" id="${menuId}-menu" role="menu">
+            <button class="dropdown-item" role="menuitem" onclick="exportLogsWithRange(${jsArg(ip)}, 'csv')">📄 CSV (بازه انتخابی)</button>
+            <hr class="ui-menu__divider">
+            <button class="dropdown-item" onclick="exportPrinterLogExcel(${jsArg(ip)})">📈 کل لاگ (Excel)</button>
+            <button class="dropdown-item" onclick="exportPrinterLogJSON(${jsArg(ip)})">🔗 کل لاگ (JSON)</button>
+          </div>
+        </div>`;
+}
+
+function logToolbarHtml(ip, actionsHtml = '') {
+  const logId = `plog-${ip.replace(/\./g, '-')}`;
+  return `<div class="log-toolbar">
+        ${LogFilter.html(logId, PRINTER_LOG_FILTER)}
+        <span class="log-count" id="${logId}-count"></span>
+        <input type="datetime-local" class="ui-input ui-mono printer-log-start" data-ip="${escapeHtml(ip)}" title="شروع بازه">
+        <input type="datetime-local" class="ui-input ui-mono printer-log-end" data-ip="${escapeHtml(ip)}" title="پایان بازه">
+        <button class="ui-btn" onclick="applyDateFilter(${jsArg(ip)})">🔍 اعمال فیلتر</button>
+        ${actionsHtml}
+      </div>`;
+}
+
+// Any filter change re-renders the table that owns it (works for the global log
+// and for every per-device log, because the container knows its counter id).
+document.addEventListener('logfilter:change', (event) => {
+  const containerId = event.detail && event.detail.containerId;
+  const st = _pgState[containerId];
+  if (!st) return;
+  st.page = 1;
+  _pgRender(containerId, st.counterId);
+});
+
+// The global toolbar keeps only a slot in the template; the component fills it.
+(function mountGlobalLogFilter() {
+  const slot = document.getElementById('global-filter-slot');
+  if (slot) slot.innerHTML = LogFilter.html('global-log', PRINTER_LOG_FILTER);
+})();
 
 const printerChartInstances = {};
 
@@ -2189,28 +2258,11 @@ function buildPrinterDetail(p) {
 
     <div class="section" style="margin-top:14px">
       <div class="section-title">📋 رویدادهای این دستگاه</div>
-      <div class="log-toolbar">
-        <div class="log-filter" id="filter-${ip.replace(/\./g,'-')}">
-          <button class="filter-btn" onclick="filterLog('all',this,${jsArg(logId)})">همه</button>
-          <button class="filter-btn" onclick="filterLog('ALERT',this,${jsArg(logId)})">هشدار</button>
-          <button class="filter-btn active" onclick="filterLog('PRINT',this,${jsArg(logId)})">چاپ</button>
-          <button class="filter-btn" onclick="filterLog('STATUS',this,${jsArg(logId)})">وضعیت</button>
-          <button class="filter-btn" onclick="filterLog('SERVICE',this,${jsArg(logId)})">🔧 سرویس</button>
-          <button class="filter-btn" onclick="filterLog('REFILL',this,${jsArg(logId)})">🖨 شارژ</button>
-          <button class="filter-btn" onclick="filterLog('CARTRIDGE_CHANGED',this,${jsArg(logId)})">🔄 کارتریج</button>
-        </div>
-        <span class="log-count" id="${logId}-count"></span>
-        <button class="btn btn-cyan" onclick="openEvModal(${jsArg(ip)},'SERVICE')" style="font-size:11px">🔧 ثبت سرویس</button>
-        <button class="btn btn-yellow" onclick="openEvModal(${jsArg(ip)},'REFILL')" style="font-size:11px">🖨 شارژ کارتریج</button>
-        <input type="datetime-local" class="printer-log-start" data-ip="${ip}" style="width:auto; font-family:var(--mono); font-size:11px;" title="شروع بازه">
-        <input type="datetime-local" class="printer-log-end" data-ip="${ip}" style="width:auto; font-family:var(--mono); font-size:11px;" title="پایان بازه">
-        <button class="btn btn-cyan" onclick="applyDateFilter(${jsArg(ip)})">🔍 اعمال فیلتر</button>
-        <button class="btn btn-yellow" onclick="exportLogsWithRange(${jsArg(ip)}, 'excel')">↓ Excel (بازه)</button>
-        <button class="btn btn-orange" onclick="exportLogsWithRange(${jsArg(ip)}, 'csv')">↓ CSV (بازه)</button>
-        <button class="btn btn-yellow" onclick="exportPrinterLogExcel(${jsArg(ip)})">↓ Excel</button>
-        <button class="btn btn-orange" onclick="exportPrinterLogJSON(${jsArg(ip)})">↓ JSON</button>
-        <button class="btn" style="border-color:rgba(255,61,61,.3);color:var(--red);background:rgba(255,61,61,.06)" onclick="clearPrinterLog(${jsArg(ip)})">× پاک</button>
-      </div>
+      ${logToolbarHtml(ip, `
+        ${logExportSplitHtml(logId, ip)}
+        <button class="ui-btn ui-btn--danger" onclick="clearPrinterLog(${jsArg(ip)})">× پاک</button>
+        <button class="ui-btn ui-btn--sm" onclick="openEvModal(${jsArg(ip)},'SERVICE')">🔧 ثبت سرویس</button>
+        <button class="ui-btn ui-btn--sm ui-btn--warn" onclick="openEvModal(${jsArg(ip)},'REFILL')">🖨 شارژ کارتریج</button>`)}
       <div id="${logId}"></div>
     </div>`;
 }
@@ -2234,6 +2286,7 @@ function buildSensorDetail(p) {
     ? c.hum_ports
     : [{port: 1, value: c.hum1, status: c.hum1_status}, ...(c.hum2 !== null && c.hum2 !== undefined ? [{port: 2, value: c.hum2, status: c.hum2_status}] : [])];
   const displayName = p.nickname ? `${escapeHtml(p.nickname)} (${escapeHtml(p.name)})` : escapeHtml(p.name);
+  const logId = 'plog-' + p.ip.replace(/\./g, '-');
   const editButtonHtml = canEditPrinters()
     ? `<button class="btn btn-edit" onclick="openEditModal(${jsArg(p.ip)})" style="margin-right:8px" title="ویرایش اطلاعات و گروه" aria-label="ویرایش اطلاعات و گروه">✎</button>`
     : '';
@@ -2241,13 +2294,10 @@ function buildSensorDetail(p) {
     ? `<button class="btn btn-orange" data-printer-action="remove" data-ip="${escapeHtml(p.ip)}" style="font-size:10px">× حذف</button>`
     : '';
   const sensorLogActionsHtml = canAdmin()
-    ? `
-        <button class="btn btn-yellow" onclick="exportPrinterLogExcel(${jsArg(p.ip)})">↓ Excel</button>
-        <button class="btn btn-orange" onclick="exportPrinterLogJSON(${jsArg(p.ip)})">↓ JSON</button>
-        <button class="btn" style="border-color:red" onclick="clearPrinterLog(${jsArg(p.ip)})">× پاک</button>
-      `
+    ? `${logExportSplitHtml(logId, p.ip)}
+        <button class="ui-btn ui-btn--danger" onclick="clearPrinterLog(${jsArg(p.ip)})">× پاک</button>`
     : canManage()
-      ? `<button class="btn btn-yellow" onclick="exportPrinterLogExcel(${jsArg(p.ip)})">↓ Excel</button>`
+      ? `<button class="ui-btn ui-btn--sm" onclick="exportPrinterLogExcel(${jsArg(p.ip)})">↓ Excel</button>`
       : '';
 
   // Helper to display sensor status
@@ -2327,15 +2377,8 @@ function buildSensorDetail(p) {
     <!-- لاگ رویدادها -->
     <div class="section" style="margin-top:14px">
       <div class="section-title">📋 رویدادهای دستگاه</div>
-      <div class="log-toolbar">
-        <div class="log-filter" id="filter-${p.ip.replace(/\./g,'-')}">
-          <button class="filter-btn active" onclick="filterLog('all',this,'plog-${p.ip.replace(/\./g,'-')}')">همه</button>
-          <button class="filter-btn" onclick="filterLog('ALERT',this,'plog-${p.ip.replace(/\./g,'-')}')">هشدار</button>
-        </div>
-        <span class="log-count" id="plog-${p.ip.replace(/\./g,'-')}-count"></span>
-        ${sensorLogActionsHtml}
-      </div>
-      <div id="plog-${p.ip.replace(/\./g,'-')}"></div>
+      ${logToolbarHtml(p.ip, sensorLogActionsHtml)}
+      <div id="${logId}"></div>
     </div>`;
 }
 
@@ -2496,9 +2539,7 @@ function _pgRender(containerId, counterId) {
   const cnt = document.getElementById(counterId);
   if (!st || !el) return;
 
-  const filtered = st.filterType === 'all'
-    ? st.events
-    : st.events.filter(e => e.type === st.filterType);
+  const filtered = _pgFiltered(st, containerId);
 
   if (!filtered.length) {
     el.innerHTML = '<div class="log-empty">رویدادی یافت نشد</div>';
@@ -2527,9 +2568,7 @@ function _pgRender(containerId, counterId) {
 function _pgGoto(containerId, page) {
   const st = _pgState[containerId];
   if (!st) return;
-  const filtered = st.filterType === 'all'
-    ? st.events
-    : st.events.filter(e => e.type === st.filterType);
+  const filtered   = _pgFiltered(st, containerId);
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   st.page = Math.max(1, Math.min(page, totalPages));
   const el = document.getElementById(containerId);
@@ -2539,10 +2578,9 @@ function _pgGoto(containerId, page) {
 
 function renderLogTable(events, containerId, counterId) {
   _pgState[containerId] = {
-    events:     events,
-    page:       1,
-    filterType: _pgState[containerId]?.filterType || 'all',
-    counterId:  counterId,
+    events:    events,
+    page:      1,
+    counterId: counterId,
   };
   _pgRender(containerId, counterId);
 }
@@ -2550,25 +2588,16 @@ function renderLogTable(events, containerId, counterId) {
 function renderGlobalLog(events) {
   const curPage = _pgState['global-log']?.page || 1;
   _pgState['global-log'] = {
-    events:     events,
-    page:       curPage,
-    filterType: _pgState['global-log']?.filterType || 'all',
-    counterId:  'global-log-count',
+    events:    events,
+    page:      curPage,
+    counterId: 'global-log-count',
   };
   _pgRender('global-log', 'global-log-count');
 }
 
-function filterLog(type, btn, containerId) {
-  const parent = btn.closest('.log-filter');
-  if (parent) {
-    parent.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  }
-  const st = _pgState[containerId];
-  if (!st) return;
-  st.filterType = type;
-  st.page       = 1;
-  _pgRender(containerId, st.counterId);
+function _pgFiltered(st, containerId) {
+  const types = LogFilter.selected(containerId);
+  return types.length ? st.events.filter(e => types.includes(e.type)) : st.events;
 }
 
 // ══════════════════════════════════════════════════
@@ -2729,6 +2758,16 @@ function getLogRange(ip) {
     end = document.getElementById('log-end')?.value;
   }
   return { start: start || null, end: end || null };
+}
+
+function exportRangeExcel() {
+  const dd = document.getElementById('global-export-dropdown');
+  if (dd) {
+    dd.classList.remove('open');
+    const t = dd.querySelector('[aria-expanded]');
+    if (t) t.setAttribute('aria-expanded', 'false');
+  }
+  return exportLogsWithRange(null, 'excel');
 }
 
 async function exportLogsWithRange(ip, format) {

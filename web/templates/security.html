@@ -4,7 +4,7 @@
   @details:      Responsibilities: Render the KPI row, the top-IP list and the filterable
                  events table. All styling comes from css/ui (no page-local <style>).
   @dependencies: template base.html, macros _ui.html, /api/security/stats, /api/security/events
-  @notes:        Components: ui-toolbar, ui-grid, ui-kpi, ui-panel, ui-pills, ui-table, ui-pagination.
+  @notes:        Components: ui-toolbar, ui-grid, ui-kpi, ui-panel, ui-table, ui-pagination and the shared event filter (js/log-filter.js).
 #}
 
 {% extends "base.html" %}
@@ -76,18 +76,10 @@
         </div>
       </div>
 
-      <div class="ui-row ui-row--between" style="margin-top:4px">
-        <div class="ui-pills" id="security-log-filters" role="group" aria-label="فیلتر سریع نوع رویداد">
-          <button class="ui-pill is-active" type="button" onclick="secFilterLog('all',this)">همه</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('failed_login',this)">🔴 ناموفق</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('successful_login',this)">🟢 موفق</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('account_locked',this)">🔒 قفل</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('suspicious_activity',this)">⚠ مشکوک</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('user_created',this)">👤 کاربر</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('user_role_changed',this)">🔑 نقش</button>
-          <button class="ui-pill" type="button" onclick="secFilterLog('rate_limit_hit',this)">🚫 محدودیت</button>
-        </div>
-        <div class="ui-pagination__info" id="sec-log-count"></div>
+      <div class="ui-row ui-row--between log-toolbar" style="margin-top:8px">
+        {# shared event-filter component — same pattern as the dashboard toolbars #}
+        <div id="security-filter-slot"></div>
+        <div class="ui-pagination__info" id="sec-log-count" style="margin-right:auto"></div>
       </div>
 
       <div class="ui-table-wrap" id="events-tbody" aria-live="polite">
@@ -102,7 +94,7 @@
 {% block scripts %}
 <script>
   const SEC_PAGE_SIZE = 25;
-  const _pgState = {};  // containerId -> {events, page, filterType, counterId}
+  const _pgState = {};  // containerId -> {events, page, counterId}
 
   const SEC_TYPE_ICONS = {
     failed_login: '🔴', successful_login: '🟢', account_locked: '🔒',
@@ -229,9 +221,7 @@
     const cnt = document.getElementById(counterId);
     if (!st || !el) return;
 
-    const filtered = st.filterType === 'all'
-      ? st.events
-      : st.events.filter(e => e.event_type === st.filterType);
+    const filtered = _secFilteredEvents(st);
 
     if (!filtered.length) {
       el.innerHTML = '<div class="ui-table__empty">رویدادی یافت نشد</div>';
@@ -256,9 +246,7 @@
   function _secGoto(containerId, page) {
     const st = _pgState[containerId];
     if (!st) return;
-    const filtered = st.filterType === 'all'
-      ? st.events
-      : st.events.filter(e => e.event_type === st.filterType);
+    const filtered = _secFilteredEvents(st);
     const totalPages = Math.ceil(filtered.length / SEC_PAGE_SIZE);
     st.page = Math.max(1, Math.min(page, totalPages));
     const el = document.getElementById(containerId);
@@ -266,17 +254,27 @@
     _secRender(containerId, st.counterId);
   }
 
-  function secFilterLog(type, btn) {
-    const parent = document.getElementById('security-log-filters');
-    if (parent) {
-      parent.querySelectorAll('.ui-pill').forEach(b => b.classList.remove('is-active'));
-      btn.classList.add('is-active');
-    }
-    const st = _pgState['events-tbody'];
-    if (!st) return;
-    st.filterType = type;
-    st.page = 1;
-    _secRender('events-tbody', st.counterId);
+  // Shared event filter (js/log-filter.js): the security event types go through
+  // the very same component as the dashboard toolbars — one pattern for the app.
+  const SEC_LOG_FILTER = [
+    { type: 'failed_login',        label: 'ناموفق',   icon: '🔴' },
+    { type: 'successful_login',    label: 'موفق',     icon: '🟢' },
+    { type: 'account_locked',      label: 'قفل',      icon: '🔒' },
+    { type: 'suspicious_activity', label: 'مشکوک',    icon: '⚠' },
+    { type: 'user_created',        label: 'کاربر',    icon: '👤' },
+    { type: 'user_role_changed',   label: 'نقش',      icon: '🔑' },
+    { type: 'rate_limit_hit',      label: 'محدودیت', icon: '🚫' },
+  ];
+
+  function _secFilteredEvents(st) {
+    const picked = LogFilter.selected('events-tbody');
+    return picked.length ? st.events.filter(e => picked.includes(e.event_type)) : st.events;
+  }
+
+  function mountSecurityFilter() {
+    const slot = document.getElementById('security-filter-slot');
+    if (!slot || typeof LogFilter === 'undefined') return;
+    slot.innerHTML = LogFilter.html('events-tbody', SEC_LOG_FILTER);
   }
 
   async function loadEvents() {
@@ -315,8 +313,7 @@
       });
 
       const curPage = _pgState['events-tbody']?.page || 1;
-      const curFilter = _pgState['events-tbody']?.filterType || 'all';
-      _pgState['events-tbody'] = { events, page: curPage, filterType: curFilter, counterId: 'sec-log-count' };
+      _pgState['events-tbody'] = { events, page: curPage, counterId: 'sec-log-count' };
       _secRender('events-tbody', 'sec-log-count');
     } catch (error) {
       status.textContent = error.message;
@@ -332,6 +329,19 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', reloadSecurityData);
+  // The component tells us when the selection changes; the table only re-renders,
+  // no extra API call is needed (all events of the current query are already loaded).
+  document.addEventListener('logfilter:change', (event) => {
+    if (!event.detail || event.detail.containerId !== 'events-tbody') return;
+    const st = _pgState['events-tbody'];
+    if (!st) return;
+    st.page = 1;
+    _secRender('events-tbody', st.counterId);
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    mountSecurityFilter();
+    reloadSecurityData();
+  });
 </script>
 {% endblock %}
