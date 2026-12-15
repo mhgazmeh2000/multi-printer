@@ -211,17 +211,17 @@
 
 | OID | ماژول | تکرارها |
 |---|---|---|
-| `1.3.6.1.4.1.1129.2.3.50.1.2.3.1.3.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:18` · `core/enhanced_collector.py:1242` |
+| `1.3.6.1.4.1.1129.2.3.50.1.2.3.1.3.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:18` · `core/enhanced_collector.py:1251` |
 | `1.3.6.1.4.1.1129.2.3.50.1.2.3.1.4.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:20` |
-| `1.3.6.1.4.1.1129.2.3.50.1.2.4.1.8.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:19` · `core/enhanced_collector.py:1256` |
+| `1.3.6.1.4.1.1129.2.3.50.1.2.4.1.8.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:19` · `core/enhanced_collector.py:1265` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.5.1.1.4.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:63` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.5.1.1.4.1.2` | `printer_toshiba` | `core/snmp/oid_map.py:64` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.5.1.1.5.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:59` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.5.1.1.5.1.2` | `printer_toshiba` | `core/snmp/oid_map.py:60` |
-| `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:23` · `core/enhanced_collector.py:1150` |
+| `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:23` · `core/enhanced_collector.py:1159` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.2` | `printer_toshiba` | `core/snmp/oid_map.py:29` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.3` | `printer_toshiba` | `core/snmp/oid_map.py:24` |
-| `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.4` | `printer_toshiba` | `core/snmp/oid_map.py:22` · `core/enhanced_collector.py:1115` |
+| `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.2.1.4` | `printer_toshiba` | `core/snmp/oid_map.py:22` · `core/enhanced_collector.py:1124` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.3.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:25` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.3.1.3` | `printer_toshiba` | `core/snmp/oid_map.py:26` |
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.4.1.1` | `printer_toshiba` | `core/snmp/oid_map.py:27` |
@@ -231,11 +231,11 @@
 | `1.3.6.1.4.1.1129.2.3.50.1.3.21.6.1.9.1.3` | `printer_toshiba` | `core/snmp/oid_map.py:56` |
 | `1.3.6.1.4.1.2435.2.3.9.1.1.1.1.3.0` | `printer_brother` | `core/collectors/brother.py:155` |
 | `1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.1.1` | `printer_brother` | `core/enhanced_collector.py:90` |
-| `1.3.6.1.4.1.2435.2.4.3.99.3.1.6.1.2.1` | `printer_brother` | `core/collectors/brother.py:147` · `core/enhanced_collector.py:1245` |
-| `1.3.6.1.4.1.2435.2.4.3.99.3.1.6.1.2.3` | `printer_brother` | `core/collectors/brother.py:151` · `core/enhanced_collector.py:1259` |
+| `1.3.6.1.4.1.2435.2.4.3.99.3.1.6.1.2.1` | `printer_brother` | `core/collectors/brother.py:147` · `core/enhanced_collector.py:1254` |
+| `1.3.6.1.4.1.2435.2.4.3.99.3.1.6.1.2.3` | `printer_brother` | `core/collectors/brother.py:151` · `core/enhanced_collector.py:1268` |
 | `1.3.6.1.4.1.2435.2.4.3.1240.6.5.0` | `printer_brother` | `core/collectors/brother.py:154` |
-| `1.3.6.1.4.1.11.2.3.9.1.1.3.1.1.1.1.2.0` | `printer_hp` | `core/collectors/hp.py:193` · `core/enhanced_collector.py:1243` |
-| `1.3.6.1.4.1.11.2.3.9.1.1.3.1.1.1.1.3.0` | `printer_hp` | `core/collectors/hp.py:200` · `core/enhanced_collector.py:1257` |
+| `1.3.6.1.4.1.11.2.3.9.1.1.3.1.1.1.1.2.0` | `printer_hp` | `core/collectors/hp.py:193` · `core/enhanced_collector.py:1252` |
+| `1.3.6.1.4.1.11.2.3.9.1.1.3.1.1.1.1.3.0` | `printer_hp` | `core/collectors/hp.py:200` · `core/enhanced_collector.py:1266` |
 | `1.3.6.1.4.1.11.2.3.9.1.1.3.1.1.1.1.7.0` | `printer_hp` | `core/collectors/hp.py:203` |
 | `1.3.6.1.4.1.11.2.3.9.4.2.1.4.1.2.4.1.2.1.5.5.1.1` | `printer_hp` | `core/enhanced_collector.py:364` |
 | `1.3.6.1.4.1.11.2.3.9.6.1.1.3.1` | `printer_hp` | `core/collectors/hp.py:231` |
@@ -244,28 +244,28 @@
 | `1.3.6.1.4.1.11.2.3.9.6.1.1.9.1` | `printer_hp` | `core/collectors/hp.py:228` |
 | `1.3.6.1.4.1.11.2.3.9.6.1.1.10.1` | `printer_hp` | `core/collectors/hp.py:230` |
 | `1.3.6.1.4.1.11.2.3.9.6.1.1.11.1` | `printer_hp` | `core/collectors/hp.py:232` |
-| `1.3.6.1.4.1.1602.1.1.1.1.0` | `printer_canon` | `core/collectors/canon.py:192` · `core/enhanced_collector.py:1244` |
+| `1.3.6.1.4.1.1602.1.1.1.1.0` | `printer_canon` | `core/collectors/canon.py:192` · `core/enhanced_collector.py:1253` |
 | `1.3.6.1.4.1.1602.1.1.1.4.0` | `printer_canon` | `core/collectors/canon.py:200` |
-| `1.3.6.1.4.1.1602.1.2.1.4.0` | `printer_canon` | `core/collectors/canon.py:197` · `core/enhanced_collector.py:1258` · `core/enhanced_collector.py:808` |
+| `1.3.6.1.4.1.1602.1.2.1.4.0` | `printer_canon` | `core/collectors/canon.py:197` · `core/enhanced_collector.py:1267` · `core/enhanced_collector.py:808` |
 | `1.3.6.1.4.1.1602.1.11.1.1.1.3.1` | `printer_canon` | `core/collectors/canon.py:228` |
 | `1.3.6.1.4.1.1602.1.11.1.1.1.3.4` | `printer_canon` | `core/collectors/canon.py:229` |
 | `1.3.6.1.4.1.1602.1.11.2.1.1.3.1` | `printer_canon` | `core/collectors/canon.py:223` · `core/enhanced_collector.py:733` |
 | `1.3.6.1.4.1.1602.1.11.2.1.1.3.6` | `printer_canon` | `core/collectors/canon.py:224` |
 | `1.3.6.1.4.1.1602.1.11.2.1.1.3.9` | `printer_canon` | `core/collectors/canon.py:225` |
 | `1.3.6.1.4.1.1602.1.11.2.1.1.3.12` | `printer_canon` | `core/collectors/canon.py:226` |
-| `1.3.6.1.4.1.47206.1.0` | `sensor_ecs100g` | `core/collectors/base.py:1765` · `core/collectors/sensor.py:40` · `core/enhanced_collector.py:1059` |
+| `1.3.6.1.4.1.47206.1.0` | `sensor_ecs100g` | `core/collectors/base.py:1770` · `core/collectors/sensor.py:40` · `core/enhanced_collector.py:1068` |
 | `1.3.6.1.4.1.47206.2.0` | `sensor_ecs100g` | `core/collectors/sensor.py:41` |
-| `1.3.6.1.4.1.47206.110.1.2.0` | `sensor_ecs100g` | `core/collectors/base.py:1766` · `core/enhanced_collector.py:1060` |
-| `1.3.6.1.4.1.47206.111.1.2.0` | `sensor_ecs100g` | `core/collectors/base.py:1767` · `core/enhanced_collector.py:1061` |
-| `1.3.6.1.2.1.1.1.0` | `printer_std` | `core/collectors/base.py:1758` · `core/collectors/canon.py:196` · `core/collectors/hp.py:197` · `core/enhanced_collector.py:1049` … |
-| `1.3.6.1.2.1.1.2.0` | `printer_std` | `core/collectors/base.py:1757` · `core/enhanced_collector.py:1077` |
+| `1.3.6.1.4.1.47206.110.1.2.0` | `sensor_ecs100g` | `core/collectors/base.py:1771` · `core/enhanced_collector.py:1069` |
+| `1.3.6.1.4.1.47206.111.1.2.0` | `sensor_ecs100g` | `core/collectors/base.py:1772` · `core/enhanced_collector.py:1070` |
+| `1.3.6.1.2.1.1.1.0` | `printer_std` | `core/collectors/base.py:1763` · `core/collectors/canon.py:196` · `core/collectors/hp.py:197` · `core/enhanced_collector.py:1058` … |
+| `1.3.6.1.2.1.1.2.0` | `printer_std` | `core/collectors/base.py:1762` · `core/enhanced_collector.py:1086` |
 | `1.3.6.1.2.1.1.3.0` | `printer_std` | `core/collectors/brother.py:144` · `core/collectors/canon.py:154` · `core/collectors/hp.py:189` · `core/collectors/sensor.py:42` … |
-| `1.3.6.1.2.1.1.5.0` | `printer_std` | `core/collectors/brother.py:149` · `core/enhanced_collector.py:1246` · `core/enhanced_collector.py:703` |
-| `1.3.6.1.2.1.43.5.1.1.16.1` | `printer_std` | `core/collectors/brother.py:148` · `core/collectors/canon.py:194` · `core/collectors/hp.py:195` · `core/enhanced_collector.py:1241` |
-| `1.3.6.1.2.1.43.5.1.1.17.1` | `printer_std` | `core/collectors/brother.py:152` · `core/collectors/canon.py:199` · `core/collectors/hp.py:202` · `core/enhanced_collector.py:1255` … |
+| `1.3.6.1.2.1.1.5.0` | `printer_std` | `core/collectors/brother.py:149` · `core/enhanced_collector.py:1255` · `core/enhanced_collector.py:703` |
+| `1.3.6.1.2.1.43.5.1.1.16.1` | `printer_std` | `core/collectors/brother.py:148` · `core/collectors/canon.py:194` · `core/collectors/hp.py:195` · `core/enhanced_collector.py:1250` |
+| `1.3.6.1.2.1.43.5.1.1.17.1` | `printer_std` | `core/collectors/brother.py:152` · `core/collectors/canon.py:199` · `core/collectors/hp.py:202` · `core/enhanced_collector.py:1264` … |
 | `1.3.6.1.2.1.43.6.1.1.3.1.1` | `printer_std` | `core/collectors/brother.py:246` · `core/collectors/canon.py:405` · `core/collectors/hp.py:297` |
 | `1.3.6.1.2.1.43.10.2.1.4.1.1` | `printer_std` | `core/collectors/brother.py:157` · `core/collectors/brother.py:164` · `core/collectors/canon.py:216` · `core/collectors/canon.py:297` … |
-| `1.3.6.1.2.1.43.10.2.1.4.1.2` | `printer_std` | `core/collectors/brother.py:179` · `core/collectors/canon.py:217` · `core/enhanced_collector.py:731` · `core/enhanced_collector.py:1149` |
+| `1.3.6.1.2.1.43.10.2.1.4.1.2` | `printer_std` | `core/collectors/brother.py:179` · `core/collectors/canon.py:217` · `core/enhanced_collector.py:731` · `core/enhanced_collector.py:1158` |
 | `1.3.6.1.2.1.43.10.2.1.4.1.3` | `printer_std` | `core/enhanced_collector.py:732` |
 | `1.3.6.1.2.1.43.11.1.1.6.1.1` | `printer_std` | `core/collectors/cartridge_id.py:333` · `core/collectors/cartridge_id.py:346` |
 
@@ -301,4 +301,4 @@
 - نام متریک در generator از ستون «برچسب/کلید» می‌آید؛ اگر برچسب یک کلمهٔ مبهم باشد (نام برند یا کوتاه‌تر از ۶ حرف)، نام ظرف پیشوند می‌شود (`brother` داخل `CANDIDATE_SUBTREES` ⇒ `candidate_subtrees_brother`).
 - یتیم‌های §۵ در generator فقط **کامنت**‌اند (probe-only) و گیت مراقب است که متریک زنده نشوند؛ پوششِ یک یتیم با walk زیر درختش مجاز است (std: `43.11.1.1`).
 - OID تازه: اول کد (کاتالوگ/collector)، بعد `--write`. سند هیچ‌وقت جلوتر از کد نمی‌رود.
-<!-- sha256:2d335df4dc2c · tools/build_oid_matrix.py -->
+<!-- sha256:4933f043cb1b · tools/build_oid_matrix.py -->
