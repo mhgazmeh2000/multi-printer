@@ -18,7 +18,9 @@ function render(toners, extra = {}) {
   // Unrelated permissions, accordion storage and paper/counter rendering dependencies.
   Object.assign(w, {canEditPrinters: () => false, canManage: () => false,
     buildPaperSizeBlock: () => '', getPaperSizeAccordionState: () => false,
-    getExtraCountersAccordionState: () => false, renderExtraCounterLabel: s => s});
+    getExtraCountersAccordionState: () => false, renderExtraCounterLabel: s => s,
+    // The per-device log toolbar/export menu (shared with the global log) is not under test here.
+    logToolbarHtml: () => '', logExportSplitHtml: () => ''});
   for (const name of ['escapeHtml', 'jsArg', 'fmtN', 'hasNumericCounterValue', 'buildPrinterDetail']) {
     w.eval(productionFunction(name));
   }
