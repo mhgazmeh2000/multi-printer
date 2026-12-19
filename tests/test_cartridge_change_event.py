@@ -220,6 +220,27 @@ class CartridgeChangeEventTests(unittest.TestCase):
         colors = sorted(e["details"].get("color") for e in evs)
         self.assertEqual(colors, ["cyan", "yellow"])
         self.assertEqual(len(evs), 2)
+    # ─── 9) Low-side noise: single blip never becomes the baseline ───
+    def test_single_low_blip_is_rejected_and_creates_no_event(self):
+        """Verifies a one-poll low reading is rejected and the recovery is not a jump."""
+        self._seed(total=1000)
+        self._poll(1000, {"cyan": 90})
+        self._poll(1001, {"cyan": 8})    # single low blip, no print evidence
+        self.assertEqual((store._prev.get(self.IP) or {}).get("toner_levels", {}).get("cyan"), 90)
+        self._poll(1002, {"cyan": 90})   # recovery
+        self._poll(1003, {"cyan": 90})
+        self._poll(1004, {"cyan": 90})
+        self.assertEqual(self._events("CARTRIDGE_CHANGED"), [])
+
+    def test_low_level_needs_two_consecutive_samples(self):
+        """Verifies a real low state is accepted only on the second consecutive sample."""
+        self._seed(total=1000)
+        self._poll(1000, {"magenta": 90})
+        self._poll(1001, {"magenta": 8})
+        self.assertEqual((store._prev.get(self.IP) or {}).get("toner_levels", {}).get("magenta"), 90)
+        self._poll(1002, {"magenta": 8})
+        self.assertEqual((store._prev.get(self.IP) or {}).get("toner_levels", {}).get("magenta"), 8)
+        self.assertEqual(self._events("CARTRIDGE_CHANGED"), [])
 
 
 if __name__ == "__main__":

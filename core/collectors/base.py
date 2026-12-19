@@ -1215,14 +1215,21 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
     # It becomes — the same existing policy.
     cart_merged_levels = None
     cart_pending_next = None
+    toner_low_pending_next = None
     if toner_levels is not None:
         fa_colors = {"black": "مشکی", "cyan": "آبی", "magenta": "سرخابی", "yellow": "زرد"}
         prev_levels = prev.get("toner_levels") or {}
+        if not isinstance(prev_levels, dict):
+            prev_levels = {}
         pendings_prev = prev.get("cart_change_pending") or {}
         if not isinstance(pendings_prev, dict):
             pendings_prev = {}
+        low_pendings_prev = prev.get("toner_low_pending") or {}
+        if not isinstance(low_pendings_prev, dict):
+            low_pendings_prev = {}
         cart_merged_levels = dict(prev_levels)
         cart_pending_next = {}
+        toner_low_pending_next = {}
         for color_key, cur_val in toner_levels.items():
             if color_key not in fa_colors or color_key == legacy_toner_color:
                 continue
@@ -1234,7 +1241,10 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
                 cur = int(cur_val)
             except (TypeError, ValueError):
                 continue
-            cart_merged_levels[color_key] = cur
+            try:
+                prev_lvl = int(prev_levels[color_key]) if prev_levels.get(color_key) is not None else None
+            except (TypeError, ValueError):
+                prev_lvl = None
             pend = pendings_prev.get(color_key)
             if pend and not prev.get("manual_override") and total is not None:
                 # Stability window: the level of the candidate should remain high and the pages should be less than the candidate
@@ -1247,6 +1257,7 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
                 if pages_since is not None and pages_since < 50 and cur >= pend_new - 1:
                     hits = int(pend.get("hits") or 0) + 1
                     if hits >= 2:
+                        cart_merged_levels[color_key] = cur
                         add_event(ip, "CARTRIDGE_CHANGED", {
                             "message": (f"تشخیص خودکار تاییدشده: کارتریج {fa_colors[color_key]}"
                                         f" تعویض یا شارژ شد (سطح تونر از {pend.get('prev')}% به {cur}%)"),
@@ -1261,23 +1272,35 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
                             "pages": max(0, pages_since),
                         })
                         continue  # confirmed; pending is closed (the event is a shot)
+                    # Still unconfirmed: keep the trusted baseline until the jump is confirmed.
                     cart_pending_next[color_key] = {**pend, "hits": hits}
                     continue
                 if pages_since is None or cur < pend_new - 1:
-                    # Level returned below candidate (flap/bleep) or inconsistent counter data → invalid candidate
+                    # Level returned below candidate (flap/bleep) or inconsistent counter data → invalid candidate.
+                    pass
+                else:
+                    # The pages from the candidate are increased but the level remains high: pending is maintained (legacy behavior)
+                    cart_merged_levels[color_key] = cur
+                    cart_pending_next[color_key] = pend
                     continue
-                # The pages from the candidate are increased but the level remains high: pending is maintained (legacy behavior)
-                cart_pending_next[color_key] = pend
-                continue
+            # Low-side noise guard: reject a large drop until a second consecutive
+            # sample confirms it, so a single low blip cannot become the baseline.
+            if prev_lvl is not None and prev_lvl - cur > 20:
+                low_prev = low_pendings_prev.get(color_key)
+                if not (isinstance(low_prev, int) and abs(cur - low_prev) <= 2):
+                    toner_low_pending_next[color_key] = cur
+                    log.info(
+                        "  [%s] low toner reading for %s rejected (first sample): %s%% → %s%%; baseline kept at %s%%",
+                        ip, color_key, prev_lvl, cur, prev_lvl,
+                    )
+                    continue
             # New Candidate: level jump compared to the last known level of the same color
-            try:
-                prev_lvl = int(prev_levels[color_key]) if prev_levels.get(color_key) is not None else None
-            except (TypeError, ValueError):
-                prev_lvl = None
             if (prev_lvl is not None and cur - prev_lvl > 20 and delta_pages < 50
                     and not prev.get("manual_override")):
                 log.info(f"  [{ip}] cartridge-change candidate ({color_key}): toner {prev_lvl}% → {cur}%")
                 cart_pending_next[color_key] = {"prev": prev_lvl, "new": cur, "total": total, "hits": 0}
+            else:
+                cart_merged_levels[color_key] = cur
 
     # ─── Calculation and validation of color/black and white deltas ────────────────
     delta_fc = (full_color - prev_fc) if (full_color is not None and prev_fc is not None) else 0
@@ -1530,6 +1553,10 @@ def _counters_event(ip: str, total: int, prev: dict, alerts: list, curr_codes: l
         new_prev["toner_levels"] = cart_merged_levels
         new_prev["cart_change_pending"] = cart_pending_next if cart_pending_next else None
         new_prev["legacy_toner_color"] = legacy_toner_color
+        if toner_low_pending_next:
+            new_prev["toner_low_pending"] = toner_low_pending_next
+        elif "toner_low_pending" in prev:
+            new_prev["toner_low_pending"] = None
     if cartridge_ids is not None or cartridge_supply_pages is not None:
         # Cartridge identifiers — these are also persisted in the database (column
         # cartridge_id_state) to change during server shutdown/restart
