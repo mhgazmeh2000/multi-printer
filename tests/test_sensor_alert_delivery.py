@@ -14,7 +14,8 @@ class SensorAlertDeliveryTests(unittest.TestCase):
                   'hum_warning_low': 20, 'cooldown_minutes': 30}
         for context in (patch.object(sensor_alert, 'load_config', return_value=config),
                         patch.object(sensor_alert, '_in_time_range', return_value=True),
-                        patch.object(sensor_alert, '_last_sent', {})):
+                        patch.object(sensor_alert, '_last_sent', {}),
+                        patch.object(sensor_alert, '_pending', {})):
             context.start()
             self.addCleanup(context.stop)
         mail_patch = patch('utils.send_email', return_value=True)
@@ -23,6 +24,8 @@ class SensorAlertDeliveryTests(unittest.TestCase):
 
     def test_critical_temperature_renders_percent_css_and_sends_once(self):
         readings = [{'status': 'active', 'kind': 'temperature', 'value': 41, 'port': 1}]
+        sensor_alert.check_and_send_sensor_alert('192.0.2.50', 'Server room', readings)
+        self.send.assert_not_called()
         sensor_alert.check_and_send_sensor_alert('192.0.2.50', 'Server room', readings)
         self.send.assert_called_once()
         subject, recipient, text, html = self.send.call_args.args
@@ -43,6 +46,7 @@ class SensorAlertDeliveryTests(unittest.TestCase):
         readings = [{'status': 'active', 'kind': 'humidity', 'value': 90,
                      'port': port, 'unit': unit}]
         sensor_alert.check_and_send_sensor_alert(ip, name, readings)
+        sensor_alert.check_and_send_sensor_alert(ip, name, readings)
         _, _, text, html = self.send.call_args.args
         for value in (name, ip, unit, port):
             self.assertIn(escape(value), html)
@@ -61,8 +65,18 @@ class SensorAlertDeliveryTests(unittest.TestCase):
 
     def test_mail_exception_is_contained_and_not_marked_sent(self):
         self.send.side_effect = RuntimeError('mock transport failure')
+        readings = [{'status': 'active', 'kind': 'temperature', 'value': 41}]
         with patch.object(sensor_alert.log, 'exception') as logged:
-            sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', [
-                {'status': 'active', 'kind': 'temperature', 'value': 41}])
+            sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', readings)
+            sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', readings)
         logged.assert_called_once()
         self.assertEqual(sensor_alert._last_sent, {})
+
+    def test_single_alert_poll_sends_nothing_until_next_poll_confirms(self):
+        readings = [{'status': 'active', 'kind': 'humidity', 'value': 0, 'port': 1}]
+        sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', readings)
+        self.send.assert_not_called()
+        sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', [
+            {'status': 'active', 'kind': 'humidity', 'value': 30, 'port': 1}])
+        sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', readings)
+        self.send.assert_not_called()

@@ -21,6 +21,7 @@ CONFIG_PATH = os.path.join(
 )
 
 _last_sent: dict[str, float] = {}
+_pending: dict[str, tuple] = {}
 
 
 def load_config() -> dict:
@@ -137,6 +138,13 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
                 triggered.append(("warning", "\u0631\u0637\u0648\u0628\u062a \u067e\u0627\u06cc\u06cc\u0646", value, unit, port))
 
     if not triggered:
+        _pending.pop(ip, None)
+        return
+
+    # Send only after the same alerts appear in two consecutive polls.
+    signature = tuple(sorted((label, str(port)) for _, label, _, _, port in triggered))
+    if _pending.get(ip) != signature:
+        _pending[ip] = signature
         return
 
     cooldown_key = "sensor_%s" % ip
@@ -199,5 +207,6 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
             else:
                 log.warning("Failed to send sensor alert email to %s", email)
         _mark_sent(cooldown_key)
+        _pending.pop(ip, None)
     except Exception as e:
         log.exception("Error sending sensor alert emails: %s", e)

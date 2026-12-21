@@ -134,6 +134,24 @@ def _status(raw_status, value, validation_status: str) -> str:
     return "inactive"
 
 
+def _all_channels_zero(values: dict) -> bool:
+    """Return True when every channel that replied returned 0."""
+    raws = [values.get(f"{kind}{port}")
+            for port in range(1, SENSOR_PORT_COUNT + 1) for kind in ("temp", "hum")]
+    raws = [raw for raw in raws if raw is not None]
+    return bool(raws) and all(_to_int(raw) == 0 for raw in raws)
+
+
+def _channel_value(values: dict, key: str, kind: str, zero_reading: bool):
+    """Convert one channel; reject all-zero polls and readings with device status 0."""
+    value, validation = _safe_divide_10(values.get(key), kind=kind)
+    if validation != "ok":
+        return value, validation
+    if zero_reading or _to_int(values.get(f"{key}_status")) == 0:
+        return None, "invalid"
+    return value, validation
+
+
 def _severity_for_reading(kind: str, value):
     """Return the alert severity for a sensor reading, or None when no alert applies."""
     if value is None:
@@ -229,10 +247,11 @@ def collect_sensor(ip: str, name: str, community: str, start: float) -> dict:
         temp_ports = []
         hum_ports = []
         alerts = []
+        zero_reading = _all_channels_zero(values)
 
         for port in range(1, SENSOR_PORT_COUNT + 1):
-            temp, temp_validation = _safe_divide_10(values.get(f"temp{port}"), kind="temperature")
-            hum, hum_validation = _safe_divide_10(values.get(f"hum{port}"), kind="humidity")
+            temp, temp_validation = _channel_value(values, f"temp{port}", "temperature", zero_reading)
+            hum, hum_validation = _channel_value(values, f"hum{port}", "humidity", zero_reading)
             temp_status = _status(values.get(f"temp{port}_status"), temp, temp_validation)
             hum_status = _status(values.get(f"hum{port}_status"), hum, hum_validation)
 
