@@ -427,7 +427,9 @@ def delete_history_entries(*, index=None, indices=None, to=None, phone=None, rec
                 else:
                     m = m and (str(phone_filter) in str(e.get("to") or ""))
             if ts_filter:
-                m = m and (str(ts_filter) in str(e.get("at") or ""))
+                eat = str(e.get("at") or "")
+                ts = str(ts_filter)
+                m = m and (eat == ts or ts in eat)
             if rec_id:
                 m = m and (str(rec_id) == str(e.get("rec_id") or ""))
             return m

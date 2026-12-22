@@ -1295,7 +1295,7 @@ async function loadSmsHistory() {
           <td style="white-space:pre-wrap">${escapeHtml(item.text || '')}</td>
           <td class="ui-ltr">${formatSmsTime(item.at)}</td>
           <td>${item.ok ? '<span class="ui-status is-success">' : '<span class="ui-status is-error">'}${escapeHtml(item.status || (item.ok ? 'ارسال شد' : 'ناموفق'))}</span></td>
-          <td><button class="ui-btn ui-btn--sm" type="button" onclick="deleteSmsHistoryItem(${idx})">🗑</button></td>
+          <td><button class="ui-btn ui-btn--sm" type="button" data-phone="${escapeHtml(item.to || '')}" data-at="${escapeHtml(item.at || '')}" onclick="deleteSmsHistoryItem(this)">🗑</button></td>
         </tr>`).join('')
       : '<tr><td colspan="6" class="ui-table__empty">هنوز پیامی ارسال نشده است.</td></tr>';
   } catch (e) {
@@ -1379,9 +1379,17 @@ function closeEmailContactsModal() {
   document.getElementById('email-contacts-modal').style.display = 'none';
 }
 
-async function deleteSmsHistoryItem(index) {
+async function deleteSmsHistoryItem(btn) {
+  const phone = (btn && btn.dataset) ? btn.dataset.phone : '';
+  const at = (btn && btn.dataset) ? btn.dataset.at : '';
+  if (!phone || !at) { showToast('اطلاعات ردیف ناقص است', 'error'); return; }
+  if (!confirm('حذف این ردیف از تاریخچه؟')) return;
   try {
-    const r = await apiFetch('/api/sms/history/' + index, { method: 'DELETE' });
+    const r = await apiFetch('/api/sms/history', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: phone, at: at }),
+    });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'خطا در حذف');
     await loadSmsHistory();
