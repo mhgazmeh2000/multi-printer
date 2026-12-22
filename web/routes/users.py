@@ -481,10 +481,11 @@ _SYSTEM_FIELDS = [
     'MAIL_SERVER', 'MAIL_PORT', 'MAIL_USE_TLS',
     'MAIL_USERNAME', 'MAIL_PASSWORD',
     'CAPTCHA_PROVIDER', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_SECRET_KEY',
+    'MELIPAYAMAK_USERNAME', 'MELIPAYAMAK_PASSWORD', 'MELIPAYAMAK_FROM',
 ]
 
 # Secret fields: returned masked, and kept unchanged when the masked value is sent back.
-_SECRET_FIELDS = ('GOOGLE_CLIENT_SECRET', 'MAIL_PASSWORD', 'RECAPTCHA_SECRET_KEY')
+_SECRET_FIELDS = ('GOOGLE_CLIENT_SECRET', 'MAIL_PASSWORD', 'RECAPTCHA_SECRET_KEY', 'MELIPAYAMAK_PASSWORD')
 
 def _load_system_config():
     """Load the system configuration from its JSON file."""
@@ -621,3 +622,146 @@ def api_system_settings_test_email():
         return jsonify({"status": "ok", "message": f"ایمیل تست به {to_email} ارسال شد."})
     except Exception as e:
         return jsonify({"error": f"خطا در ارسال ایمیل: {str(e)}"}), 500
+
+
+# ─── SMS (Melipayamak) ───────────────────────────────────────
+
+
+def _load_sms_contacts(cfg=None):
+    """Return the saved SMS contacts as a list of {name, phone}."""
+    if cfg is None:
+        cfg = _load_system_config()
+    contacts = cfg.get("SMS_CONTACTS")
+    if not isinstance(contacts, list):
+        return []
+    return [
+        {"name": str(c.get("name") or "").strip(), "phone": str(c.get("phone") or "").strip()}
+        for c in contacts
+        if isinstance(c, dict) and str(c.get("phone") or "").strip()
+    ]
+
+
+@bp.route("/api/sms/contacts", methods=["GET"])
+@users_access_required
+def api_sms_contacts_get():
+    """Return the saved SMS contacts."""
+    return jsonify({"contacts": _load_sms_contacts()})
+
+
+@bp.route("/api/sms/contacts", methods=["POST"])
+@users_access_required
+def api_sms_contacts_set():
+    """Replace the saved SMS contacts with the posted list."""
+    from core.sms import normalize_phone
+
+    data = request.get_json(silent=True) or {}
+    contacts = data.get("contacts")
+    if not isinstance(contacts, list):
+        return jsonify({"error": "contacts باید آرایه باشد"}), 400
+    cleaned = []
+    seen = set()
+    for item in contacts:
+        if not isinstance(item, dict):
+            continue
+        phone = normalize_phone(item.get("phone"))
+        if not phone:
+            return jsonify({"error": "شماره موبایل نامعتبر در مخاطبین"}), 400
+        if phone in seen:
+            continue
+        seen.add(phone)
+        cleaned.append({"name": str(item.get("name") or "").strip()[:80], "phone": phone})
+    cfg = _load_system_config()
+    cfg["SMS_CONTACTS"] = cleaned
+    _save_system_config(cfg)
+    return jsonify({"status": "ok", "contacts": cleaned})
+
+
+@bp.route("/api/sms/send", methods=["POST"])
+@users_access_required
+def api_sms_send():
+    """Send an SMS to every posted number and report one result per number."""
+    from core.sms import is_configured, normalize_phone, send_sms
+
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "").strip()
+    raw_numbers = data.get("numbers") or []
+    if not text:
+        return jsonify({"error": "متن پیامک الزامی است"}), 400
+    if len(text) > 500:
+        return jsonify({"error": "متن پیامک حداکثر ۵۰۰ کاراکتر است"}), 400
+    if not is_configured():
+        return jsonify({"error": "ابتدا تنظیمات ملی پیامک را در تنظیمات سیستم کامل کنید"}), 400
+    if not isinstance(raw_numbers, list):
+        return jsonify({"error": "numbers باید آرایه باشد"}), 400
+
+    numbers = []
+    rejected = []
+    for item in raw_numbers:
+        phone = normalize_phone(item)
+        if not phone:
+            rejected.append(str(item))
+        elif phone not in numbers:
+            numbers.append(phone)
+    if not numbers:
+        return jsonify({"error": "هیچ شماره موبایل معتبری انتخاب نشده است"}), 400
+
+    results = []
+    sent = 0
+    for phone in numbers:
+        result = send_sms(phone, text)
+        if result.get("ok"):
+            sent += 1
+        results.append({
+            "phone": phone,
+            "ok": bool(result.get("ok")),
+            "message": result.get("message"),
+            "rec_id": result.get("rec_id"),
+        })
+
+    return jsonify({
+        "status": "ok" if sent else "error",
+        "sent": sent,
+        "failed": len(numbers) - sent,
+        "results": results,
+        "rejected": rejected,
+    })
+
+
+@bp.route("/api/system-settings/sms-senders", methods=["POST"])
+@users_access_required
+def api_system_settings_sms_senders():
+    """Return the sender numbers of the Melipayamak panel."""
+    from core.sms import get_sender_numbers
+
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username") or "").strip()
+    api_key = str(data.get("api_key") or "").strip()
+    if "•" in api_key:
+        api_key = ""  # masked value sent back: use the saved key
+    result = get_sender_numbers(username, api_key)
+    if not result.get("ok"):
+        return jsonify({"error": result.get("message") or "خطا در دریافت شماره‌ها"}), 502
+    return jsonify({"status": "ok", "numbers": result.get("numbers", [])})
+
+
+@bp.route("/api/system-settings/test-sms", methods=["POST"])
+@users_access_required
+def api_system_settings_test_sms():
+    """Send a test SMS to verify the Melipayamak settings."""
+    from core.sms import normalize_phone, send_sms
+
+    data = request.get_json(silent=True) or {}
+    to_phone = str(data.get("to") or "").strip()
+    if not normalize_phone(to_phone):
+        return jsonify({"error": "شماره موبایل تست را وارد کنید"}), 400
+    text = str(data.get("text") or "این یک پیامک تست از سیستم مانیتورینگ پرینتر است.").strip()
+    username = str(data.get("username") or "").strip()
+    api_key = str(data.get("api_key") or "").strip()
+    sender = str(data.get("from") or "").strip()
+    if "•" in api_key:
+        api_key = ""  # masked value sent back: use the saved key
+    # The settings form sends its unsaved values, so a test works before saving.
+    result = send_sms(to_phone, text, username, api_key, sender)
+    if result.get("ok"):
+        return jsonify({"status": "ok", "message": f"پیامک تست به {result.get('phone', to_phone)} ارسال شد."})
+    return jsonify({"error": f"خطا در ارسال پیامک: {result.get('message')}"}), 502

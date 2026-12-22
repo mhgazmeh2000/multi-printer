@@ -21,6 +21,7 @@
     <button class="ui-btn ui-btn--success" type="button" onclick="openUserAddModal()">➕ افزودن کاربر</button>
     <button class="ui-btn" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
     <button class="ui-btn ui-btn--warn" type="button" onclick="openGlobalSensorAlertModal()">🌡️ هشدار سنسور</button>
+    <button class="ui-btn ui-btn--primary" type="button" onclick="openSmsSendModal()">📱 ارسال پیامک</button>
     <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
     <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
   {% endcall %}
@@ -269,9 +270,64 @@
         <button class="ui-btn ui-btn--danger" type="button" onclick="disableAllCaptcha()">⛔ غیرفعال کردن هر دو کپچا</button>
       </div>
     </fieldset>
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">پیامک (ملی پیامک)</legend>
+      <p class="ui-hint" style="margin:0">اطلاعات وب‌سرویس REST از پنل ملی پیامک. مقدار «کلید API» در بخش تنظیمات وب‌سرویس پنل قرار دارد.</p>
+      <div class="ui-form-grid ui-form-grid--2">
+        <div class="ui-field">
+          <label class="ui-label" for="ss-sms-username">نام کاربری</label>
+          <input type="text" id="ss-sms-username" class="ui-input ui-ltr" autocomplete="off">
+        </div>
+        <div class="ui-field">
+          <label class="ui-label" for="ss-sms-from">شماره فرستنده</label>
+          <div class="ui-row" style="gap:6px;margin:0">
+            <input type="text" id="ss-sms-from" class="ui-input ui-ltr" autocomplete="off" placeholder="5000..." style="flex:1">
+            <button class="ui-btn ui-btn--sm" type="button" id="ss-sms-senders-btn" onclick="loadSmsSenders()">🔎 شماره‌های ارسالی</button>
+          </div>
+        </div>
+      </div>
+      <div id="ss-sms-senders" class="ui-row" style="display:none;flex-wrap:wrap;gap:6px;margin:0"></div>
+      <div class="ui-field">
+        <label class="ui-label" for="ss-sms-password">کلید API (رمز وب‌سرویس)</label>
+        <input type="password" id="ss-sms-password" class="ui-input ui-ltr" autocomplete="off">
+      </div>
+      <div class="ui-row">
+        <div class="ui-field" style="flex:1;margin:0">
+          <label class="ui-label" for="ss-sms-test-to">شماره تست</label>
+          <input type="tel" id="ss-sms-test-to" class="ui-input ui-ltr" placeholder="0912...">
+        </div>
+        <button class="ui-btn ui-btn--primary" type="button" id="ss-sms-test-btn" onclick="testSystemSms()">📨 تست پیامک</button>
+      </div>
+      <div id="ss-sms-test-result" class="ui-alert" role="status" style="display:none"></div>
+    </fieldset>
   {% call ui.modal_end('انصراف', 'closeSystemSettingsModal') %}
     <button class="ui-btn ui-btn--success" type="button" onclick="saveSystemSettings()">💾 ذخیره تنظیمات</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="testSystemEmail()">✉️ تست ایمیل</button>
+  {% endcall %}
+
+  {# ── Send SMS ──────────────────────────────────────────────────── #}
+  {{ ui.modal_start('sms-send-modal', 'ارسال پیامک', 'گیرندگان را انتخاب کنید یا شماره اضافه کنید، متن را بنویسید و ارسال کنید.', 'ui-modal--lg', '📱', close_hook='closeSmsSendModal') }}
+    <div class="ui-modal__section">
+      <span class="ui-modal__section-title">مخاطبین ذخیره‌شده</span>
+      <div id="sms-contact-list" class="ui-choice-grid"></div>
+      <div class="ui-row ui-row--between" style="margin-top:8px">
+        <input class="ui-input" id="sms-contact-name" type="text" placeholder="نام (اختیاری)" style="flex:1">
+        <input class="ui-input ui-ltr" id="sms-contact-phone" type="tel" placeholder="09123456789" style="flex:1">
+        <button class="ui-btn ui-btn--sm" type="button" onclick="addSmsContact()">➕ افزودن مخاطب</button>
+      </div>
+    </div>
+    <div class="ui-field">
+      <label class="ui-label" for="sms-extra-numbers">شماره‌های دیگر (هر شماره در یک خط یا با کاما)</label>
+      <textarea class="ui-textarea ui-ltr" id="sms-extra-numbers" rows="2" placeholder="09123456789"></textarea>
+    </div>
+    <div class="ui-field">
+      <label class="ui-label" for="sms-message">متن پیامک</label>
+      <textarea class="ui-textarea" id="sms-message" rows="4" maxlength="500" placeholder="متن پیامک را بنویسید..."></textarea>
+    </div>
+    <div id="sms-result" class="ui-alert" role="status" style="display:none"></div>
+  {% call ui.modal_end('انصراف', 'closeSmsSendModal') %}
+    <button class="ui-btn ui-btn--primary" id="sms-send-btn" type="button" onclick="sendSms()">📤 ارسال پیامک</button>
   {% endcall %}
 
   <div id="toast"></div>
@@ -863,6 +919,9 @@ async function openSystemSettingsModal() {
       if (radio) radio.checked = true;
       document.getElementById('ss-recaptcha-site-key').value = d.settings.RECAPTCHA_SITE_KEY || '';
       document.getElementById('ss-recaptcha-secret-key').value = d.settings.RECAPTCHA_SECRET_KEY || '';
+      document.getElementById('ss-sms-username').value = d.settings.MELIPAYAMAK_USERNAME || '';
+      document.getElementById('ss-sms-password').value = d.settings.MELIPAYAMAK_PASSWORD || '';
+      document.getElementById('ss-sms-from').value = d.settings.MELIPAYAMAK_FROM || '';
       document.getElementById('ss-captcha-env-warning').style.display = d.captcha_env_disabled ? 'flex' : 'none';
       document.getElementById('ss-altcha-env-warning').style.display = d.altcha_env_disabled ? 'flex' : 'none';
       document.getElementById('ss-altcha-secret-warning').style.display = d.altcha_secret_missing ? 'flex' : 'none';
@@ -886,6 +945,9 @@ async function saveSystemSettings() {
     CAPTCHA_PROVIDER: (document.querySelector('input[name="ss-captcha-provider"]:checked') || {}).value || 'altcha',
     RECAPTCHA_SITE_KEY: document.getElementById('ss-recaptcha-site-key').value.trim(),
     RECAPTCHA_SECRET_KEY: document.getElementById('ss-recaptcha-secret-key').value,
+    MELIPAYAMAK_USERNAME: document.getElementById('ss-sms-username').value.trim(),
+    MELIPAYAMAK_PASSWORD: document.getElementById('ss-sms-password').value,
+    MELIPAYAMAK_FROM: document.getElementById('ss-sms-from').value.trim(),
   };
   try {
     const r = await apiFetch('/api/system-settings', {
@@ -923,6 +985,183 @@ async function testSystemEmail() {
     if (d.status === 'ok') showToast(d.message);
     else showToast(d.error || 'خطا', 'error');
   } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+}
+
+/* ─── SMS (Melipayamak) ─────────────────────────────────────────── */
+let smsContacts = [];
+
+function renderSmsContacts() {
+  const list = document.getElementById('sms-contact-list');
+  if (!list) return;
+  list.innerHTML = smsContacts.length
+    ? smsContacts.map((contact, idx) => `
+        <label class="ui-choice">
+          <input type="checkbox" name="sms_contacts" value="${escapeHtml(contact.phone)}">
+          <span class="ui-choice__copy"><strong>${escapeHtml(contact.name || contact.phone)}</strong><small>${escapeHtml(contact.phone)}</small></span>
+          <button class="ui-btn ui-btn--danger ui-btn--sm" type="button" onclick="event.preventDefault();deleteSmsContact(${idx})">×</button>
+        </label>`).join('')
+    : '<span class="ui-muted ui-text-sm">هنوز مخاطبی ذخیره نشده است.</span>';
+}
+
+async function saveSmsContacts() {
+  const r = await apiFetch('/api/sms/contacts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contacts: smsContacts }),
+  });
+  const d = await r.json();
+  if (d.status === 'ok') {
+    smsContacts = d.contacts || [];
+    renderSmsContacts();
+  } else {
+    throw new Error(d.error || 'خطا در ذخیره مخاطبین');
+  }
+}
+
+async function addSmsContact() {
+  const nameEl = document.getElementById('sms-contact-name');
+  const phoneEl = document.getElementById('sms-contact-phone');
+  const phone = phoneEl.value.trim();
+  if (!phone) { showToast('شماره موبایل را وارد کنید', 'error'); return; }
+  try {
+    smsContacts.push({ name: nameEl.value.trim(), phone });
+    await saveSmsContacts();
+    nameEl.value = '';
+    phoneEl.value = '';
+    showToast('مخاطب ذخیره شد');
+  } catch (e) {
+    smsContacts.pop();
+    renderSmsContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+async function deleteSmsContact(idx) {
+  if (!confirm('این مخاطب حذف شود؟')) return;
+  const removed = smsContacts.splice(idx, 1);
+  try {
+    await saveSmsContacts();
+  } catch (e) {
+    smsContacts.splice(idx, 0, ...removed);
+    renderSmsContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+async function openSmsSendModal() {
+  const result = document.getElementById('sms-result');
+  result.style.display = 'none';
+  try {
+    const r = await apiFetch('/api/sms/contacts');
+    const d = await r.json();
+    smsContacts = d.contacts || [];
+  } catch (e) { smsContacts = []; }
+  renderSmsContacts();
+  document.getElementById('sms-send-modal').style.display = 'flex';
+}
+
+function closeSmsSendModal() {
+  document.getElementById('sms-send-modal').style.display = 'none';
+}
+
+async function sendSms() {
+  const btn = document.getElementById('sms-send-btn');
+  const message = document.getElementById('sms-message').value.trim();
+  const numbers = getChoiceValues('sms-contact-list');
+  const rawExtra = document.getElementById('sms-extra-numbers').value || '';
+  rawExtra.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean).forEach(n => numbers.push(n));
+  const result = document.getElementById('sms-result');
+  result.style.display = 'none';
+  if (!numbers.length) { showToast('حداقل یک گیرنده انتخاب کنید', 'error'); return; }
+  if (!message) { showToast('متن پیامک را بنویسید', 'error'); return; }
+
+  setButtonLoading(btn, true, 'در حال ارسال...');
+  try {
+    const r = await apiFetch('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ numbers, text: message }),
+    });
+    const d = await r.json();
+    if (r.ok && d.status === 'ok') {
+      const failedRows = (d.results || []).filter(item => !item.ok)
+        .map(item => `<li>${escapeHtml(item.phone)}: ${escapeHtml(item.message || 'خطا')}</li>`).join('');
+      result.className = 'ui-alert ' + (d.failed ? 'ui-alert--warn' : 'ui-alert--success');
+      result.innerHTML = `پیامک به ${d.sent} گیرنده ارسال شد.`
+        + (d.failed ? `<br>ناموفق (${d.failed}):<ul style="margin:4px 0 0">${failedRows}</ul>` : '')
+        + (d.rejected && d.rejected.length ? `<br>شماره‌های نامعتبر: ${escapeHtml(d.rejected.join('، '))}` : '');
+      result.style.display = 'flex';
+      showToast(d.failed ? 'بعضی پیامک‌ها ارسال نشد' : 'پیامک ارسال شد', d.failed ? 'warning' : 'success');
+    } else {
+      result.className = 'ui-alert ui-alert--danger';
+      result.textContent = d.error || 'خطا در ارسال پیامک';
+      result.style.display = 'flex';
+      showToast(d.error || 'خطا در ارسال پیامک', 'error');
+    }
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+  finally { setButtonLoading(btn, false); }
+}
+
+function smsFormValues() {
+  return {
+    username: document.getElementById('ss-sms-username').value.trim(),
+    api_key: document.getElementById('ss-sms-password').value,
+    from: document.getElementById('ss-sms-from').value.trim(),
+  };
+}
+
+async function loadSmsSenders() {
+  const btn = document.getElementById('ss-sms-senders-btn');
+  const box = document.getElementById('ss-sms-senders');
+  const values = smsFormValues();
+  if (!values.username || !values.api_key) { showToast('نام کاربری و کلید API را وارد کنید', 'error'); return; }
+  setButtonLoading(btn, true, 'در حال دریافت...');
+  box.style.display = 'none';
+  try {
+    const r = await apiFetch('/api/system-settings/sms-senders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(values),
+    });
+    const d = await r.json();
+    if (!r.ok || d.status !== 'ok') { showToast(d.error || 'خطا در دریافت شماره‌ها', 'error'); return; }
+    const numbers = d.numbers || [];
+    box.innerHTML = numbers.map(n =>
+      `<button class="ui-btn ui-btn--sm" type="button" onclick="pickSmsSender('${escapeHtml(n)}')">${escapeHtml(n)}</button>`).join('');
+    box.style.display = 'flex';
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+  finally { setButtonLoading(btn, false); }
+}
+
+function pickSmsSender(number) {
+  document.getElementById('ss-sms-from').value = number;
+}
+
+async function testSystemSms() {
+  const btn = document.getElementById('ss-sms-test-btn');
+  const result = document.getElementById('ss-sms-test-result');
+  const toPhone = document.getElementById('ss-sms-test-to').value.trim();
+  const values = smsFormValues();
+  result.style.display = 'none';
+  if (!toPhone) { showToast('شماره تست را وارد کنید', 'error'); return; }
+  if (!values.username || !values.api_key || !values.from) {
+    showToast('نام کاربری، کلید API و شماره فرستنده را وارد کنید', 'error');
+    return;
+  }
+  setButtonLoading(btn, true, 'در حال ارسال...');
+  try {
+    const r = await apiFetch('/api/system-settings/test-sms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: toPhone, ...values }),
+    });
+    const d = await r.json();
+    const ok = r.ok && d.status === 'ok';
+    result.className = 'ui-alert ' + (ok ? 'ui-alert--success' : 'ui-alert--danger');
+    result.textContent = ok ? (d.message || 'پیامک تست ارسال شد.') : (d.error || 'خطا در ارسال پیامک');
+    result.style.display = 'flex';
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+  finally { setButtonLoading(btn, false); }
 }
 </script>
 {% endblock %}
