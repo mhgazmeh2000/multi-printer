@@ -31,6 +31,24 @@ def _saved_sms_contacts() -> list:
         return []
     return [c.get("phone") for c in contacts if isinstance(c, dict) and c.get("phone")]
 
+
+def _saved_email_contacts() -> list:
+    """Return the e-mail addresses saved in EMAIL_CONTACTS of system_config.json."""
+    try:
+        with open(SYSTEM_CONFIG_PATH, "r", encoding="utf-8") as f:
+            contacts = (json.load(f) or {}).get("EMAIL_CONTACTS") or []
+    except Exception:
+        return []
+    emails = []
+    for c in contacts:
+        if isinstance(c, dict):
+            email = (c.get("email") or "").strip()
+        else:
+            email = str(c or "").strip()
+        if email and email not in emails:
+            emails.append(email)
+    return emails
+
 _last_sent: dict[str, float] = {}
 _pending: dict[str, tuple] = {}
 
@@ -100,17 +118,23 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
     if not config.get("enabled"):
         return
 
-    emails = list(config.get("recipient_emails") or [])
-    user_ids = config.get("user_ids") or []
-    if user_ids:
-        from models import User
-        for uid in user_ids:
-            try:
-                u = User.get(int(uid))
-                if u and u.email and u.email not in emails:
-                    emails.append(u.email)
-            except Exception:
-                pass
+    emails = []
+    if config.get("email_enabled", True):
+        saved_emails = _saved_email_contacts()
+        if saved_emails:
+            emails = list(saved_emails)
+        else:
+            emails = list(config.get("recipient_emails") or [])
+            user_ids = config.get("user_ids") or []
+            if user_ids:
+                from models import User
+                for uid in user_ids:
+                    try:
+                        u = User.get(int(uid))
+                        if u and u.email and u.email not in emails:
+                            emails.append(u.email)
+                    except Exception:
+                        pass
     from core.sms import normalize_phone
     sms_numbers = []
     if config.get("sms_enabled", True):
@@ -221,6 +245,15 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
     try:
         for email in emails:
             email_sent = send_email(subject, email, text_body, html_body)
+            try:
+                from core import sms
+                sms.record_history([{
+                    "to": email, "text": subject, "at": sms.now_utc(), "ok": bool(email_sent),
+                    "status": "ارسال شد" if email_sent else "ارسال انجام نشد", "rec_id": None,
+                    "channel": "email",
+                }])
+            except Exception:
+                pass
             if email_sent:
                 log.info("Sensor alert email sent to %s: %s (%s)", email, sensor_name, ip)
             else:
@@ -247,6 +280,7 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
                 sms.record_history([{
                     "to": result.get("phone") or phone, "text": sms_text, "at": sms.now_utc(), "ok": ok,
                     "status": result.get("message") or "", "rec_id": result.get("rec_id"),
+                    "channel": "sms",
                 }])
                 if ok:
                     sms_sent = True

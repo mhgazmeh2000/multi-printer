@@ -257,7 +257,8 @@ def clear_history():
 
 def filter_history(history=None, *, to=None, phone=None, recipient=None, number=None,
                    ok=None, success=None, sent=None, status=None, text=None, q=None,
-                   search=None, limit=None, offset=None, order=None, **kwargs):
+                   search=None, limit=None, offset=None, order=None, channel=None,
+                   type=None, **kwargs):
     """Return SMS history entries, newest first, with optional filters.
 
     Accepts loose aliases so callers/tests can use either name.
@@ -291,6 +292,11 @@ def filter_history(history=None, *, to=None, phone=None, recipient=None, number=
         offset = kwargs.get("offset")
     if order is None:
         order = kwargs.get("order")
+    if channel is None:
+        channel = kwargs.get("channel")
+    if type is None:
+        type = kwargs.get("type")
+    channel_filter = channel or type or kwargs.get("channel") or kwargs.get("type")
 
     items = load_history() if history is None else list(history)
     phone_filter = to or phone or recipient or number
@@ -310,6 +316,10 @@ def filter_history(history=None, *, to=None, phone=None, recipient=None, number=
     if status is not None and str(status).strip() != "":
         st = str(status).strip().lower()
         items = [e for e in items if str(e.get("status") or "").strip().lower() == st]
+
+    if channel_filter is not None and str(channel_filter).strip() != "":
+        cf = str(channel_filter).strip().lower()
+        items = [e for e in items if str(e.get("channel") or e.get("type") or "sms").strip().lower() == cf]
 
     text_filter = text or q or search
     if text_filter:

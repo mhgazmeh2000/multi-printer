@@ -387,17 +387,8 @@ def api_user_sensor_alert_get(user_id):
     target = User.get(user_id)
     if not target:
         return jsonify({"error": "user not found"}), 404
-    return jsonify({
-        "sensor_alert_enabled": target.sensor_alert_enabled,
-        "sensor_temp_warning": target.sensor_temp_warning,
-        "sensor_temp_critical": target.sensor_temp_critical,
-        "sensor_hum_warning_high": target.sensor_hum_warning_high,
-        "sensor_hum_critical_high": target.sensor_hum_critical_high,
-        "sensor_hum_warning_low": target.sensor_hum_warning_low,
-        "sensor_alert_cooldown_minutes": target.sensor_alert_cooldown_minutes,
-        "sensor_alert_start_hour": target.sensor_alert_start_hour,
-        "sensor_alert_end_hour": target.sensor_alert_end_hour,
-    })
+    from core.sensor_alert import load_config
+    return jsonify(load_config())
 
 
 @bp.route("/api/users/<int:user_id>/sensor-alert", methods=["POST"])
@@ -462,6 +453,7 @@ def api_sensor_alert_set():
     config["enabled"] = bool(data.get("enabled", config.get("enabled", False)))
     config["recipient_emails"] = data.get("recipient_emails", config.get("recipient_emails", []))
     config["user_ids"] = [int(x) for x in (data.get("user_ids", config.get("user_ids", [])))]
+    config["email_enabled"] = bool(data.get("email_enabled", config.get("email_enabled", True)))
     config["sms_enabled"] = bool(data.get("sms_enabled", config.get("sms_enabled", True)))
     config["temp_warning"] = float(data.get("temp_warning", config.get("temp_warning", 30)))
     config["temp_critical"] = float(data.get("temp_critical", config.get("temp_critical", 35)))
@@ -648,7 +640,8 @@ def api_sms_history():
     text = request.args.get("q") or request.args.get("text") or request.args.get("search")
     offset = request.args.get("offset") or request.args.get("skip")
     order = request.args.get("order")
-    items = filter_history(to=to, ok=ok, status=status, text=text, limit=limit, offset=offset, order=order)
+    channel = request.args.get("channel") or request.args.get("type")
+    items = filter_history(to=to, ok=ok, status=status, text=text, limit=limit, offset=offset, order=order, channel=channel)
     return jsonify({"items": items, "total": len(items)})
 
 
@@ -756,6 +749,56 @@ def api_sms_contacts_set():
         cleaned.append({"name": str(item.get("name") or "").strip()[:80], "phone": phone})
     cfg = _load_system_config()
     cfg["SMS_CONTACTS"] = cleaned
+    _save_system_config(cfg)
+    return jsonify({"status": "ok", "contacts": cleaned})
+
+
+def _load_email_contacts(cfg=None):
+    """Return the saved e-mail contacts as a list of {name, email}."""
+    if cfg is None:
+        cfg = _load_system_config()
+    contacts = cfg.get("EMAIL_CONTACTS")
+    if not isinstance(contacts, list):
+        return []
+    return [
+        {"name": str(c.get("name") or "").strip(), "email": str(c.get("email") or "").strip()}
+        for c in contacts
+        if isinstance(c, dict) and str(c.get("email") or "").strip()
+    ]
+
+
+@bp.route("/api/email/contacts", methods=["GET"])
+@bp.route("/api/sensor-alert/emails", methods=["GET"])
+@users_access_required
+def api_email_contacts_get():
+    """Return the saved e-mail contacts."""
+    return jsonify({"contacts": _load_email_contacts()})
+
+
+@bp.route("/api/email/contacts", methods=["POST"])
+@bp.route("/api/sensor-alert/emails", methods=["POST"])
+@users_access_required
+def api_email_contacts_set():
+    """Replace the saved e-mail contacts with the posted list."""
+    import re
+    data = request.get_json(silent=True) or {}
+    contacts = data.get("contacts")
+    if not isinstance(contacts, list):
+        return jsonify({"error": "contacts باید آرایه باشد"}), 400
+    cleaned = []
+    seen = set()
+    for item in contacts:
+        if not isinstance(item, dict):
+            continue
+        email = str(item.get("email") or "").strip().lower()
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            return jsonify({"error": "ایمیل نامعتبر در مخاطبین"}), 400
+        if email in seen:
+            continue
+        seen.add(email)
+        cleaned.append({"name": str(item.get("name") or "").strip()[:80], "email": email})
+    cfg = _load_system_config()
+    cfg["EMAIL_CONTACTS"] = cleaned
     _save_system_config(cfg)
     return jsonify({"status": "ok", "contacts": cleaned})
 

@@ -22,7 +22,8 @@
     <button class="ui-btn" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
     <button class="ui-btn ui-btn--warn" type="button" onclick="openGlobalSensorAlertModal()">🌡️ هشدار سنسور</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="openSmsSendModal()">📱 ارسال پیامک</button>
-    <button class="ui-btn" type="button" onclick="openSmsHistoryModal()">🕘 تاریخچه پیامک</button>
+    <button class="ui-btn" type="button" onclick="openSmsHistoryModal()">🕘 تاریخچه ارسال‌ها</button>
+    <button class="ui-btn" type="button" onclick="openEmailContactsModal()">📧 مخاطبین ایمیل</button>
     <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
     <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
   {% endcall %}
@@ -193,19 +194,12 @@
       </div>
 
       <div class="ui-field">
-        <label class="ui-label">گیرندگان ایمیل (کاربران سیستم)</label>
-        <span class="ui-hint">کاربرانی که ایمیل آن‌ها در سیستم ثبت شده و می‌خواهند هشدار دریافت کنند.</span>
-        <div id="gsa-user-list" class="ui-choice-grid ui-checklist"></div>
+        <label class="ui-check"><input type="checkbox" id="gsa-email-enabled"> ارسال ایمیل هشدار به مخاطبین ایمیل ذخیره‌شده</label>
+        <span class="ui-hint">مخاطبین از فهرست «مخاطبین ایمیل» خوانده می‌شوند.</span>
       </div>
 
       <div class="ui-field">
-        <label class="ui-label" for="gsa-extra-emails">ایمیل‌های اضافی (غیر از کاربران سیستم)</label>
-        <span class="ui-hint">ایمیل‌هایی که در لیست کاربران نیستند. هر ایمیل در یک خط.</span>
-        <textarea class="ui-textarea ui-ltr" id="gsa-extra-emails" rows="3" placeholder="example@gmail.com"></textarea>
-      </div>
-
-      <div class="ui-field">
-        <label class="ui-check"><input type="checkbox" id="gsa-sms-enabled"> ارسال پیامک هشدار به همه مخاطبین پیامکی ذخیره‌شده</label>
+        <label class="ui-check"><input type="checkbox" id="gsa-sms-enabled"> ارسال پیامک هشدار به مخاطبین پیامکی ذخیره‌شده</label>
         <span class="ui-hint" id="gsa-sms-list">مخاطبین از فهرست «ارسال پیامک» خوانده می‌شوند.</span>
       </div>
     </fieldset>
@@ -344,7 +338,7 @@
   {% endcall %}
 
   {# ── SMS history ───────────────────────────────────────────────── #}
-  {{ ui.modal_start('sms-history-modal', 'تاریخچه پیامک‌های ارسالی', 'آخرین ۵۰۰ پیامک ارسالی با گیرنده، متن، زمان و وضعیت.', 'ui-modal--lg', '🕘', close_hook='closeSmsHistoryModal') }}
+  {{ ui.modal_start('sms-history-modal', 'تاریخچه ارسال‌ها', 'آخرین ۵۰۰ پیامک و ایمیل ارسالی با گیرنده، متن، زمان، کانال و وضعیت.', 'ui-modal--lg', '🕘', close_hook='closeSmsHistoryModal') }}
     <div class="ui-form-grid" style="margin-bottom:8px">
       <div class="ui-field">
         <label class="ui-label" for="sms-history-phone">گیرنده</label>
@@ -356,6 +350,14 @@
           <option value="">همه</option>
           <option value="ارسال شد">ارسال شد</option>
           <option value="ارسال انجام نشد">ناموفق</option>
+        </select>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="sms-history-channel">کانال</label>
+        <select id="sms-history-channel" class="ui-select">
+          <option value="">همه</option>
+          <option value="sms">پیامک</option>
+          <option value="email">ایمیل</option>
         </select>
       </div>
       <div class="ui-field">
@@ -377,6 +379,7 @@
         <thead>
           <tr>
             <th>گیرنده</th>
+            <th>کانال</th>
             <th>متن</th>
             <th>زمان</th>
             <th>وضعیت</th>
@@ -384,13 +387,25 @@
           </tr>
         </thead>
         <tbody id="sms-history-tbody">
-          <tr><td colspan="5" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>
+          <tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>
         </tbody>
       </table>
     </div>
   {% call ui.modal_end('بستن', 'closeSmsHistoryModal') %}
     <button class="ui-btn" type="button" onclick="clearSmsHistory()">🗑 پاک کردن همه</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="loadSmsHistory()">↻ بارگذاری مجدد</button>
+  {% endcall %}
+
+  {# ── Email contacts ───────────────────────────────────────────── #}
+  {{ ui.modal_start('email-contacts-modal', 'مخاطبین ایمیل', 'گیرندگان ایمیل هشدار سنسور.', 'ui-modal--lg', '📧', close_hook='closeEmailContactsModal') }}
+    <div class="ui-row" style="gap:6px;margin-bottom:8px">
+      <input id="email-contact-name" class="ui-input" type="text" placeholder="نام (اختیاری)">
+      <input id="email-contact-email" class="ui-input ui-ltr" type="email" placeholder="example@gmail.com">
+      <button class="ui-btn ui-btn--primary" type="button" onclick="addEmailContact()">➕ افزودن</button>
+    </div>
+    <div id="email-contact-list" class="ui-choice-grid ui-checklist"></div>
+  {% call ui.modal_end('بستن', 'closeEmailContactsModal') %}
+    <button class="ui-btn ui-btn--primary" type="button" onclick="loadEmailContacts()">↻ بارگذاری مجدد</button>
   {% endcall %}
 
   <div id="toast"></div>
@@ -904,13 +919,6 @@ function updateGsaFieldsState() {
 }
 
 async function openGlobalSensorAlertModal() {
-  const list = document.getElementById('gsa-user-list');
-  if (!usersCache.length) try { await loadUsers({ silent: true }); } catch (e) {}
-  list.innerHTML = usersCache.map(user => `
-    <label class="ui-choice">
-      <input type="checkbox" name="gsa_users" value="${user.id}">
-      <span class="ui-choice__copy"><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.email)}</small></span>
-    </label>`).join('');
   let contacts = [];
   try { contacts = (await requestJson('/api/sms/contacts')).contacts || []; } catch (e) { contacts = []; }
   await loadSmsBroken();
@@ -922,6 +930,7 @@ async function openGlobalSensorAlertModal() {
   try {
     const cfg = await requestJson('/api/sensor-alert');
     document.getElementById('gsa-enabled').checked = !!cfg.enabled;
+    document.getElementById('gsa-email-enabled').checked = cfg.email_enabled !== false;
     document.getElementById('gsa-sms-enabled').checked = cfg.sms_enabled !== false;
     document.getElementById('gsa-temp-warning').value = cfg.temp_warning != null ? cfg.temp_warning : 30;
     document.getElementById('gsa-temp-critical').value = cfg.temp_critical != null ? cfg.temp_critical : 35;
@@ -931,10 +940,6 @@ async function openGlobalSensorAlertModal() {
     document.getElementById('gsa-cooldown').value = cfg.cooldown_minutes != null ? cfg.cooldown_minutes : 30;
     document.getElementById('gsa-start-hour').value = cfg.start_hour != null ? cfg.start_hour : 0;
     document.getElementById('gsa-end-hour').value = cfg.end_hour != null ? cfg.end_hour : 24;
-    const ids = new Set((cfg.user_ids || []).map(String));
-    list.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = ids.has(String(cb.value)); });
-    const extra = (cfg.recipient_emails || []).filter(email => !usersCache.some(user => user.email === email));
-    document.getElementById('gsa-extra-emails').value = extra.join('\n');
   } catch (err) { toast(err.message, 'e'); }
   updateGsaFieldsState();
   document.getElementById('global-sensor-alert-modal').style.display = 'flex';
@@ -946,14 +951,9 @@ function closeGlobalSensorAlertModal() {
 
 async function saveGlobalSensorAlert() {
   const btn = document.getElementById('gsa-save-btn');
-  const uids = getChoiceValues('gsa-user-list');
-  const uemails = usersCache.filter(user => uids.includes(String(user.id)) && user.email).map(user => user.email);
-  const raw = document.getElementById('gsa-extra-emails').value || '';
-  const extra = raw.split(/[\r\n,;]+/).map(s => s.trim()).filter(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
-  const all = Array.from(new Set(uemails.concat(extra)));
   const payload = {
     enabled: document.getElementById('gsa-enabled').checked,
-    user_ids: uids.map(Number), recipient_emails: all,
+    email_enabled: document.getElementById('gsa-email-enabled').checked,
     sms_enabled: document.getElementById('gsa-sms-enabled').checked,
     temp_warning: parseFloat(document.getElementById('gsa-temp-warning').value) || 30,
     temp_critical: parseFloat(document.getElementById('gsa-temp-critical').value) || 35,
@@ -1272,15 +1272,17 @@ function formatSmsTime(value) {
 
 async function loadSmsHistory() {
   const tbody = document.getElementById('sms-history-tbody');
-  tbody.innerHTML = '<tr><td colspan="5" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
   try {
     const params = new URLSearchParams();
     const phone = (document.getElementById('sms-history-phone')?.value || '').trim();
     const status = document.getElementById('sms-history-status')?.value || '';
     const limit = document.getElementById('sms-history-limit')?.value || '';
+    const channel = document.getElementById('sms-history-channel')?.value || '';
     if (phone) params.set('to', phone);
     if (status) params.set('status', status);
     if (limit) params.set('limit', limit);
+    if (channel) params.set('channel', channel);
     const url = '/api/sms/history' + (params.toString() ? '?' + params.toString() : '');
     const r = await apiFetch(url);
     const d = await r.json();
@@ -1289,15 +1291,92 @@ async function loadSmsHistory() {
     tbody.innerHTML = items.length
       ? items.map((item, idx) => `<tr>
           <td class="ui-ltr">${escapeHtml(item.to || '')}</td>
+          <td>${escapeHtml(item.channel === 'email' ? 'ایمیل' : 'پیامک')}</td>
           <td style="white-space:pre-wrap">${escapeHtml(item.text || '')}</td>
           <td class="ui-ltr">${formatSmsTime(item.at)}</td>
           <td>${item.ok ? '<span class="ui-status is-success">' : '<span class="ui-status is-error">'}${escapeHtml(item.status || (item.ok ? 'ارسال شد' : 'ناموفق'))}</span></td>
           <td><button class="ui-btn ui-btn--sm" type="button" onclick="deleteSmsHistoryItem(${idx})">🗑</button></td>
         </tr>`).join('')
-      : '<tr><td colspan="5" class="ui-table__empty">هنوز پیامکی ارسال نشده است.</td></tr>';
+      : '<tr><td colspan="6" class="ui-table__empty">هنوز پیامی ارسال نشده است.</td></tr>';
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="5" class="ui-table__empty">${escapeHtml(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="ui-table__empty">${escapeHtml(e.message)}</td></tr>`;
   }
+}
+
+let emailContacts = [];
+
+async function loadEmailContacts() {
+  try {
+    const d = await requestJson('/api/email/contacts');
+    emailContacts = d.contacts || [];
+  } catch (e) { emailContacts = []; }
+  renderEmailContacts();
+}
+
+function renderEmailContacts() {
+  const list = document.getElementById('email-contact-list');
+  if (!list) return;
+  list.innerHTML = emailContacts.length
+    ? emailContacts.map((c, idx) => `
+        <label class="ui-choice">
+          <span class="ui-choice__copy"><strong>${escapeHtml(c.name || c.email)}</strong><small>${escapeHtml(c.email)}</small></span>
+          <button class="ui-btn ui-btn--danger ui-btn--sm" type="button" onclick="event.preventDefault();deleteEmailContact(${idx})">×</button>
+        </label>`).join('')
+    : '<span class="ui-muted ui-text-sm">هنوز مخاطبی ذخیره نشده است.</span>';
+}
+
+async function saveEmailContacts() {
+  const r = await apiFetch('/api/email/contacts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contacts: emailContacts }),
+  });
+  const d = await r.json();
+  if (d.status === 'ok') {
+    emailContacts = d.contacts || [];
+    renderEmailContacts();
+  } else {
+    throw new Error(d.error || 'خطا در ذخیره مخاطبین');
+  }
+}
+
+async function addEmailContact() {
+  const nameEl = document.getElementById('email-contact-name');
+  const emailEl = document.getElementById('email-contact-email');
+  const email = emailEl.value.trim();
+  if (!email) { showToast('ایمیل را وارد کنید', 'error'); return; }
+  try {
+    emailContacts.push({ name: nameEl.value.trim(), email });
+    await saveEmailContacts();
+    nameEl.value = '';
+    emailEl.value = '';
+    showToast('مخاطب ذخیره شد');
+  } catch (e) {
+    emailContacts.pop();
+    renderEmailContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+async function deleteEmailContact(idx) {
+  if (!confirm('این مخاطب حذف شود؟')) return;
+  const removed = emailContacts.splice(idx, 1);
+  try {
+    await saveEmailContacts();
+  } catch (e) {
+    emailContacts.splice(idx, 0, ...removed);
+    renderEmailContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+function openEmailContactsModal() {
+  loadEmailContacts();
+  document.getElementById('email-contacts-modal').style.display = 'flex';
+}
+
+function closeEmailContactsModal() {
+  document.getElementById('email-contacts-modal').style.display = 'none';
 }
 
 async function deleteSmsHistoryItem(index) {
