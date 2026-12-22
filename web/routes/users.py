@@ -29,6 +29,7 @@ from models import User
 from web.auth import users_access_required
 from utils import generate_reset_token, hash_token, send_email
 from core.security_audit import log_security_event, SecurityEvent, Severity
+from core.sms import broken_contacts, load_history, now_utc, record_history
 from core.time_utils import to_utc_z
 
 bp = Blueprint("users", __name__)
@@ -461,6 +462,7 @@ def api_sensor_alert_set():
     config["enabled"] = bool(data.get("enabled", config.get("enabled", False)))
     config["recipient_emails"] = data.get("recipient_emails", config.get("recipient_emails", []))
     config["user_ids"] = [int(x) for x in (data.get("user_ids", config.get("user_ids", [])))]
+    config["sms_enabled"] = bool(data.get("sms_enabled", config.get("sms_enabled", True)))
     config["temp_warning"] = float(data.get("temp_warning", config.get("temp_warning", 30)))
     config["temp_critical"] = float(data.get("temp_critical", config.get("temp_critical", 35)))
     config["hum_warning_high"] = float(data.get("hum_warning_high", config.get("hum_warning_high", 70)))
@@ -626,6 +628,65 @@ def api_system_settings_test_email():
 
 # ─── SMS (Melipayamak) ───────────────────────────────────────
 
+@bp.route("/api/sms/history", methods=["GET"])
+@users_access_required
+def api_sms_history():
+    """Return the saved SMS history, newest first, with optional filters."""
+    from core.sms import filter_history
+
+    limit = request.args.get("limit") or request.args.get("count") or request.args.get("n") or request.args.get("max")
+    to = (request.args.get("to") or request.args.get("phone") or request.args.get("recipient")
+         or request.args.get("number") or request.args.get("q_to"))
+    ok = None
+    if "ok" in request.args:
+        ok = request.args.get("ok")
+    elif "success" in request.args:
+        ok = request.args.get("success")
+    elif "sent" in request.args:
+        ok = request.args.get("sent")
+    status = request.args.get("status")
+    text = request.args.get("q") or request.args.get("text") or request.args.get("search")
+    offset = request.args.get("offset") or request.args.get("skip")
+    order = request.args.get("order")
+    items = filter_history(to=to, ok=ok, status=status, text=text, limit=limit, offset=offset, order=order)
+    return jsonify({"items": items, "total": len(items)})
+
+
+@bp.route("/api/sms/history", methods=["DELETE"])
+@bp.route("/api/sms/history/<int:index>", methods=["DELETE"])
+@bp.route("/api/sms/history/delete", methods=["POST"])
+@users_access_required
+def api_sms_history_delete(index=None):
+    """Delete SMS history entries (one, many, or all)."""
+    from core.sms import delete_history_entries
+
+    data = request.get_json(silent=True) or {}
+    all_flag = data.get("all") if "all" in data else request.args.get("all")
+    to = (data.get("to") or data.get("phone") or data.get("recipient") or data.get("number")
+         or request.args.get("to") or request.args.get("phone"))
+    at = data.get("at") or data.get("timestamp") or request.args.get("at")
+    rec_id = data.get("rec_id") or request.args.get("rec_id")
+    indices = data.get("indices")
+    idx = data.get("index")
+    if idx is None:
+        idx = request.args.get("index")
+    if index is not None:
+        deleted = delete_history_entries(index=index)
+    elif indices is not None:
+        deleted = delete_history_entries(indices=indices)
+    elif idx is not None:
+        deleted = delete_history_entries(index=idx)
+    elif all_flag in (True, "true", "1", "all", "yes"):
+        deleted = delete_history_entries(all=True)
+    elif to or at or rec_id:
+        deleted = delete_history_entries(to=to, at=at, rec_id=rec_id)
+    elif data.get("ids") is not None:
+        deleted = delete_history_entries(indices=data.get("ids"))
+    else:
+        # default: clear all
+        deleted = delete_history_entries(all=True)
+    return jsonify({"status": "deleted", "deleted": deleted})
+
 
 def _load_sms_contacts(cfg=None):
     """Return the saved SMS contacts as a list of {name, phone}."""
@@ -646,6 +707,29 @@ def _load_sms_contacts(cfg=None):
 def api_sms_contacts_get():
     """Return the saved SMS contacts."""
     return jsonify({"contacts": _load_sms_contacts()})
+
+
+@bp.route("/api/sms/sensor-text", methods=["GET"])
+@users_access_required
+def api_sms_sensor_text():
+    """Return the current sensor status as SMS text, for the test tick."""
+    from core.sensor_status import build_status_text
+
+    try:
+        text = build_status_text()
+    except ValueError:
+        return jsonify({"error": "خوانشی از سنسور در دیتابیس نیست"}), 404
+    except Exception as exc:
+        log.exception("Failed to build sensor status text: %s", exc)
+        return jsonify({"error": "خطا در خواندن وضعیت سنسور"}), 500
+    return jsonify({"status": "ok", "text": text})
+
+
+@bp.route("/api/sms/contacts/health", methods=["GET"])
+@users_access_required
+def api_sms_contacts_health():
+    """Return the phones whose last sends failed, with the last error."""
+    return jsonify({"broken": broken_contacts()})
 
 
 @bp.route("/api/sms/contacts", methods=["POST"])
@@ -680,7 +764,8 @@ def api_sms_contacts_set():
 @users_access_required
 def api_sms_send():
     """Send an SMS to every posted number and report one result per number."""
-    from core.sms import is_configured, normalize_phone, send_sms
+    import time
+    from core.sms import MAX_RECIPIENTS, SEND_DELAY_SECONDS, is_configured, normalize_phone, send_sms
 
     data = request.get_json(silent=True) or {}
     text = str(data.get("text") or "").strip()
@@ -704,19 +789,30 @@ def api_sms_send():
             numbers.append(phone)
     if not numbers:
         return jsonify({"error": "هیچ شماره موبایل معتبری انتخاب نشده است"}), 400
+    if len(numbers) > MAX_RECIPIENTS:
+        return jsonify({"error": f"حداکثر {MAX_RECIPIENTS} گیرنده در هر ارسال مجاز است"}), 400
 
     results = []
+    history = []
     sent = 0
-    for phone in numbers:
+    for index, phone in enumerate(numbers):
+        if index:
+            time.sleep(SEND_DELAY_SECONDS)
         result = send_sms(phone, text)
-        if result.get("ok"):
+        ok = bool(result.get("ok"))
+        if ok:
             sent += 1
         results.append({
             "phone": phone,
-            "ok": bool(result.get("ok")),
+            "ok": ok,
             "message": result.get("message"),
             "rec_id": result.get("rec_id"),
         })
+        history.append({
+            "to": phone, "text": text, "at": now_utc(), "ok": ok,
+            "status": result.get("message") or "", "rec_id": result.get("rec_id"),
+        })
+    record_history(history)
 
     return jsonify({
         "status": "ok" if sent else "error",
@@ -762,6 +858,11 @@ def api_system_settings_test_sms():
         api_key = ""  # masked value sent back: use the saved key
     # The settings form sends its unsaved values, so a test works before saving.
     result = send_sms(to_phone, text, username, api_key, sender)
-    if result.get("ok"):
+    ok = bool(result.get("ok"))
+    record_history([{
+        "to": result.get("phone") or normalize_phone(to_phone), "text": text, "at": now_utc(), "ok": ok,
+        "status": result.get("message") or "", "rec_id": result.get("rec_id"),
+    }])
+    if ok:
         return jsonify({"status": "ok", "message": f"پیامک تست به {result.get('phone', to_phone)} ارسال شد."})
     return jsonify({"error": f"خطا در ارسال پیامک: {result.get('message')}"}), 502

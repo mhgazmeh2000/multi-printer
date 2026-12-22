@@ -19,6 +19,17 @@ CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "sensor_alert_config.json",
 )
+SYSTEM_CONFIG_PATH = os.path.join(os.path.dirname(CONFIG_PATH), "system_config.json")
+
+
+def _saved_sms_contacts() -> list:
+    """Return the phone numbers saved in SMS_CONTACTS of system_config.json."""
+    try:
+        with open(SYSTEM_CONFIG_PATH, "r", encoding="utf-8") as f:
+            contacts = (json.load(f) or {}).get("SMS_CONTACTS") or []
+    except Exception:
+        return []
+    return [c.get("phone") for c in contacts if isinstance(c, dict) and c.get("phone")]
 
 _last_sent: dict[str, float] = {}
 _pending: dict[str, tuple] = {}
@@ -100,7 +111,14 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
                     emails.append(u.email)
             except Exception:
                 pass
-    if not emails:
+    from core.sms import normalize_phone
+    sms_numbers = []
+    if config.get("sms_enabled", True):
+        for raw in _saved_sms_contacts():
+            phone = normalize_phone(raw)
+            if phone and phone not in sms_numbers:
+                sms_numbers.append(phone)
+    if not emails and not sms_numbers:
         return
 
     temp_warning = config.get("temp_warning", 30)
@@ -199,6 +217,7 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
     ]
     html_body = NL.join(html_parts)
 
+    email_ok = True
     try:
         for email in emails:
             email_sent = send_email(subject, email, text_body, html_body)
@@ -206,7 +225,37 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
                 log.info("Sensor alert email sent to %s: %s (%s)", email, sensor_name, ip)
             else:
                 log.warning("Failed to send sensor alert email to %s", email)
-        _mark_sent(cooldown_key)
-        _pending.pop(ip, None)
     except Exception as e:
         log.exception("Error sending sensor alert emails: %s", e)
+        email_ok = False
+
+    sms_sent = False
+    if sms_numbers:
+        from core import sms
+        sms_text = NL.join([
+            "هشدار سنسور: %s (%s)" % (sensor_name, ip),
+            "زمان: %s" % now_str,
+            *["- %s: %s%s (پورت %s)" % (label, value, unit, port)
+              for _, label, value, unit, port in triggered],
+        ])
+        try:
+            for index, phone in enumerate(sms_numbers):
+                if index:
+                    time.sleep(sms.SEND_DELAY_SECONDS)
+                result = sms.send_sms(phone, sms_text)
+                ok = bool(result.get("ok"))
+                sms.record_history([{
+                    "to": result.get("phone") or phone, "text": sms_text, "at": sms.now_utc(), "ok": ok,
+                    "status": result.get("message") or "", "rec_id": result.get("rec_id"),
+                }])
+                if ok:
+                    sms_sent = True
+                    log.info("Sensor alert SMS sent to %s: %s (%s)", phone, sensor_name, ip)
+                else:
+                    log.warning("Failed to send sensor alert SMS to %s: %s", phone, result.get("message"))
+        except Exception as e:
+            log.exception("Error sending sensor alert SMS: %s", e)
+
+    if email_ok or sms_sent:
+        _mark_sent(cooldown_key)
+        _pending.pop(ip, None)

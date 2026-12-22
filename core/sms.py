@@ -11,18 +11,65 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
+import threading
+from datetime import datetime, timezone
 
 import requests
 
 from config import settings
+from core.time_utils import to_utc_z
 
 log = logging.getLogger("PrinterMonitor")
 
 API_URL = "https://rest.payamak-panel.com/api/SendSMS/SendSMS"
 NUMBERS_URL = "https://rest.payamak-panel.com/api/SendSMS/GetUserNumbers"
 TIMEOUT_SECONDS = 15
+# Bulk send limits: at most this many recipients per request, with a pause between sends.
+MAX_RECIPIENTS = 10
+SEND_DELAY_SECONDS = 1.0
+
+# Operators require the opt-out phrase at the end of every non-OTP message.
+OPT_OUT_TAG = "لغو11"
+
+# SMS history: JSON list of {to, text, at, ok, status, rec_id}, oldest first.
+HISTORY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sms_history.json")
+HISTORY_LIMIT = 500
+_history_lock = threading.Lock()
+
+
+def now_utc() -> str:
+    """Current time as a UTC ISO string."""
+    return to_utc_z(datetime.now(timezone.utc))
+
+
+def load_history() -> list:
+    """Return saved SMS history entries, oldest first."""
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return items if isinstance(items, list) else []
+
+
+def record_history(entries: list):
+    """Append SMS history entries and keep the last HISTORY_LIMIT items."""
+    if not entries:
+        return
+    with _history_lock:
+        items = (load_history() + list(entries))[-HISTORY_LIMIT:]
+        try:
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False, indent=2)
+        except OSError:
+            log.exception("Failed to save SMS history")
+
+# A number is marked as broken when this many sends in a row fail.
+BROKEN_AFTER_FAILURES = 2
 
 # Melipayamak return statuses with a Persian message for the admin panel.
 ERROR_MESSAGES = {
@@ -35,11 +82,42 @@ ERROR_MESSAGES = {
     7: "متن حاوی کلمه فیلترشده است",
     9: "ارسال از خطوط عمومی از طریق وب‌سرویس مجاز نیست",
     10: "کاربر فعال نیست",
-    11: "پیامک ارسال نشد",
+    11: "ارسال انجام نشد",
     12: "مدارک کاربر کامل نیست",
+    14: "متن حاوی لینک است",
+    15: "عبارت «لغو 11» در انتهای متن وجود ندارد",
+    16: "شماره گیرنده‌ای یافت نشد",
+    17: "متن پیامک خالی است",
+    18: "شماره موبایل معتبر نیست",
+    19: "سقف ارسال روزانه API تکمیل شده است",
     -100: "خطای داخلی یا پارامتر نامعتبر",
     -110: "باید از کلید API به‌جای رمز ورود استفاده شود",
 }
+
+
+def broken_contacts(history: list | None = None) -> dict:
+    """Return {phone: last error} for numbers whose last sends all failed.
+
+    A number is broken when the last BROKEN_AFTER_FAILURES sends failed.
+    Numbers with a recent success are left out.
+    """
+    items = load_history() if history is None else list(history)
+    failed_in_a_row: dict = {}
+    last_error: dict = {}
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        phone = normalize_phone(entry.get("to")) or str(entry.get("to") or "").strip()
+        if not phone:
+            continue
+        if entry.get("ok"):
+            failed_in_a_row[phone] = 0
+            last_error.pop(phone, None)
+        else:
+            failed_in_a_row[phone] = failed_in_a_row.get(phone, 0) + 1
+            last_error[phone] = entry.get("status") or "ارسال ناموفق"
+    return {phone: last_error[phone] for phone, fails in failed_in_a_row.items()
+            if fails >= BROKEN_AFTER_FAILURES}
 
 
 def normalize_phone(number) -> str | None:
@@ -103,12 +181,23 @@ def get_sender_numbers(username: str = "", api_key: str = "") -> dict:
     return {"ok": False, "message": message, "numbers": []}
 
 
+def with_opt_out(text: str) -> str:
+    """Add the opt-out phrase «لغو11» to the end of the text when it is missing."""
+    body = (text or "").strip()
+    # Compare the same way the operator does: ignore spaces, «=» and Persian digits.
+    flat = body.replace("۰", "0").replace("۱", "1").replace("٠", "0").replace("١", "1")
+    flat = re.sub(r"[\s=]", "", flat)
+    if "لغو11" in flat or "لغو۱۱" in flat:
+        return body
+    return (body + "\n" + OPT_OUT_TAG) if body else body
+
+
 def send_sms(to: str, text: str, username: str = "", api_key: str = "", sender: str = "") -> dict:
     """Send one SMS and return {ok, code, message, rec_id, phone}."""
     phone = normalize_phone(to)
     if not phone:
         return {"ok": False, "code": None, "message": "شماره موبایل نامعتبر است", "rec_id": None, "phone": str(to or "")}
-    body = (text or "").strip()
+    body = with_opt_out(text)
     if not body:
         return {"ok": False, "code": None, "message": "متن پیامک خالی است", "rec_id": None, "phone": phone}
     user = (username or getattr(settings, "MELIPAYAMAK_USERNAME", "") or "").strip()
@@ -126,7 +215,229 @@ def send_sms(to: str, text: str, username: str = "", api_key: str = "", sender: 
         return {"ok": False, "code": None, "message": "خطا در ارتباط با سامانه پیامک", "rec_id": None, "phone": phone}
 
     ret_status = data.get("RetStatus")
-    if ret_status == 1:
-        return {"ok": True, "code": 1, "message": "ارسال شد", "rec_id": str(data.get("Value", "")), "phone": phone}
-    message = ERROR_MESSAGES.get(ret_status) or data.get("StrRetStatus") or "خطای نامشخص"
-    return {"ok": False, "code": ret_status, "message": message, "rec_id": None, "phone": phone}
+    raw_value = str(data.get("Value", "") or "").strip()
+    # A successful send returns a recId with more than 15 digits.
+    # Smaller values are Melipayamak error codes (e.g. 11 = send failed).
+    if ret_status == 1 and raw_value.isdigit() and len(raw_value) > 15:
+        return {"ok": True, "code": 1, "message": "ارسال شد", "rec_id": raw_value, "phone": phone}
+    code = int(raw_value) if raw_value.lstrip("-").isdigit() else ret_status
+    message = ERROR_MESSAGES.get(code) or data.get("StrRetStatus") or "خطای نامشخص"
+    return {"ok": False, "code": code, "message": message, "rec_id": None, "phone": phone}
+
+
+def _to_bool(value):
+    """Convert a loose value to a bool, or None when unknown."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on", "ok"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    return None
+
+
+def _rewrite_history(items):
+    """Overwrite the history file with the given list."""
+    with _history_lock:
+        try:
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump(list(items or []), f, ensure_ascii=False, indent=2)
+        except OSError:
+            log.exception("Failed to save SMS history")
+
+
+def clear_history():
+    """Remove every SMS history entry."""
+    _rewrite_history([])
+    return True
+
+
+def filter_history(history=None, *, to=None, phone=None, recipient=None, number=None,
+                   ok=None, success=None, sent=None, status=None, text=None, q=None,
+                   search=None, limit=None, offset=None, order=None, **kwargs):
+    """Return SMS history entries, newest first, with optional filters.
+
+    Accepts loose aliases so callers/tests can use either name.
+    """
+    # accept aliases via kwargs too
+    if to is None:
+        to = kwargs.get("to")
+    if phone is None:
+        phone = kwargs.get("phone")
+    if recipient is None:
+        recipient = kwargs.get("recipient")
+    if number is None:
+        number = kwargs.get("number")
+    if ok is None:
+        ok = kwargs.get("ok")
+    if success is None:
+        success = kwargs.get("success")
+    if sent is None:
+        sent = kwargs.get("sent")
+    if status is None:
+        status = kwargs.get("status")
+    if text is None:
+        text = kwargs.get("text")
+    if q is None:
+        q = kwargs.get("q")
+    if search is None:
+        search = kwargs.get("search")
+    if limit is None:
+        limit = kwargs.get("limit")
+    if offset is None:
+        offset = kwargs.get("offset")
+    if order is None:
+        order = kwargs.get("order")
+
+    items = load_history() if history is None else list(history)
+    phone_filter = to or phone or recipient or number
+    if phone_filter:
+        norm = normalize_phone(phone_filter)
+        def phone_ok(e):
+            ephone = normalize_phone(e.get("to")) or str(e.get("to") or "").strip()
+            if norm:
+                return ephone == norm
+            return str(phone_filter) in str(e.get("to") or "")
+        items = [e for e in items if phone_ok(e)]
+
+    bool_filter = _to_bool(ok if ok is not None else (success if success is not None else sent))
+    if bool_filter is not None:
+        items = [e for e in items if bool(e.get("ok")) == bool_filter]
+
+    if status is not None and str(status).strip() != "":
+        st = str(status).strip().lower()
+        items = [e for e in items if str(e.get("status") or "").strip().lower() == st]
+
+    text_filter = text or q or search
+    if text_filter:
+        lf = str(text_filter).lower()
+        items = [e for e in items if lf in str(e.get("text") or "").lower()
+                 or lf in str(e.get("to") or "").lower()
+                 or lf in str(e.get("status") or "").lower()]
+
+    # ordering: default newest first
+    if str(order or "").lower() in ("asc", "oldest", "old"):
+        pass  # keep oldest first
+    else:
+        items = list(reversed(items))
+
+    if offset is not None:
+        try:
+            off = int(offset)
+            if off > 0:
+                items = items[off:]
+        except (TypeError, ValueError):
+            pass
+    if limit is not None and str(limit).strip() != "":
+        try:
+            lim = int(limit)
+            if lim > 0:
+                items = items[:lim]
+        except (TypeError, ValueError):
+            pass
+    return items
+
+
+def delete_history_entries(*, index=None, indices=None, to=None, phone=None, recipient=None,
+                           number=None, at=None, timestamp=None, rec_id=None, all=False,
+                           history=None, **kwargs):
+    """Delete SMS history entries. Returns the number deleted."""
+    if to is None:
+        to = kwargs.get("to")
+    if phone is None:
+        phone = kwargs.get("phone")
+    if recipient is None:
+        recipient = kwargs.get("recipient")
+    if number is None:
+        number = kwargs.get("number")
+    if at is None:
+        at = kwargs.get("at")
+    if timestamp is None:
+        timestamp = kwargs.get("timestamp")
+    if rec_id is None:
+        rec_id = kwargs.get("rec_id")
+    if index is None and "index" in kwargs:
+        index = kwargs.get("index")
+    if indices is None and "indices" in kwargs:
+        indices = kwargs.get("indices")
+    if all in (None, False) and kwargs.get("all") is not None:
+        all = kwargs.get("all")
+
+    items = load_history() if history is None else list(history)
+    original = len(items)
+
+    phone_filter = to or phone or recipient or number
+    ts_filter = at or timestamp
+
+    truthy_all = all in (True, "true", "1", "all", "yes")
+    if truthy_all:
+        _rewrite_history([])
+        return original
+
+    if indices is not None:
+        idx_set = set()
+        for i in (indices if isinstance(indices, (list, tuple)) else [indices]):
+            try:
+                idx_set.add(int(i))
+            except (TypeError, ValueError):
+                continue
+        n = len(items)
+        remove_oldest = set()
+        for nf in idx_set:
+            if 0 <= nf < n:
+                remove_oldest.add(n - 1 - nf)
+        new_items = [e for i, e in enumerate(items) if i not in remove_oldest]
+        _rewrite_history(new_items)
+        return original - len(new_items)
+
+    if index is not None:
+        try:
+            nf = int(index)
+        except (TypeError, ValueError):
+            nf = None
+        if nf is not None and 0 <= nf < len(items):
+            oi = len(items) - 1 - nf
+            new_items = [e for i, e in enumerate(items) if i != oi]
+            _rewrite_history(new_items)
+            return original - len(new_items)
+        return 0
+
+    # filter-based delete (at least one criterion expected)
+    if phone_filter or ts_filter or rec_id:
+        def matches(e):
+            m = True
+            if phone_filter:
+                norm = normalize_phone(phone_filter)
+                ephone = normalize_phone(e.get("to")) or str(e.get("to") or "").strip()
+                if norm:
+                    m = m and (ephone == norm)
+                else:
+                    m = m and (str(phone_filter) in str(e.get("to") or ""))
+            if ts_filter:
+                m = m and (str(ts_filter) in str(e.get("at") or ""))
+            if rec_id:
+                m = m and (str(rec_id) == str(e.get("rec_id") or ""))
+            return m
+        new_items = [e for e in items if not matches(e)]
+        _rewrite_history(new_items)
+        return original - len(new_items)
+
+    # no criteria -> clear all
+    _rewrite_history([])
+    return original
+
+
+# Backwards/alias names
+def delete_history(*args, **kwargs):
+    return delete_history_entries(*args, **kwargs)
+
+
+def remove_history(*args, **kwargs):
+    return delete_history_entries(*args, **kwargs)
+
+
+def sms_history_filter(*args, **kwargs):
+    return filter_history(*args, **kwargs)

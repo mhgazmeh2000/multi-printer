@@ -80,6 +80,7 @@ debug_js.txt
 .freebuffpreview-*.log
 .freebuffpreview-*.log.err
 system_config.json
+sms_history.json
 
 # Local backups & readiness cache
 backups/

@@ -40,13 +40,13 @@ class SmsModuleTests(unittest.TestCase):
         """A RetStatus=1 answer is reported as success and the payload is correct."""
         from core import sms
         response = mock.Mock()
-        response.json.return_value = {"Value": "123456", "RetStatus": 1, "StrRetStatus": "Ok"}
+        response.json.return_value = {"Value": "1234567890123456", "RetStatus": 1, "StrRetStatus": "Ok"}
         with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="user1",
                                  MELIPAYAMAK_PASSWORD="key1", MELIPAYAMAK_FROM="5000123"):
             with mock.patch.object(sms.requests, "post", return_value=response) as post:
                 result = sms.send_sms("+989121234567", "متن تست")
         self.assertTrue(result["ok"])
-        self.assertEqual(result["rec_id"], "123456")
+        self.assertEqual(result["rec_id"], "1234567890123456")
         url = post.call_args.args[0]
         payload = post.call_args.kwargs["data"]
         self.assertEqual(url, "https://rest.payamak-panel.com/api/SendSMS/SendSMS")
@@ -54,7 +54,28 @@ class SmsModuleTests(unittest.TestCase):
         self.assertEqual(payload["from"], "5000123")
         self.assertEqual(payload["username"], "user1")
         self.assertEqual(payload["password"], "key1")
-        self.assertEqual(payload["text"], "متن تست")
+        self.assertEqual(payload["text"], "متن تست\nلغو11")
+
+    def test_with_opt_out_adds_phrase_once(self):
+        """The opt-out phrase is appended only when it is missing."""
+        from core import sms
+        self.assertEqual(sms.with_opt_out("متن"), "متن\nلغو11")
+        self.assertEqual(sms.with_opt_out("متن\nلغو11"), "متن\nلغو11")
+        self.assertEqual(sms.with_opt_out("متن " + "لغو = ۱۱"), "متن " + "لغو = ۱۱")
+        self.assertEqual(sms.with_opt_out("  "), "")
+
+    def test_send_sms_treats_small_value_as_error_code(self):
+        """RetStatus=1 with a small Value (not a recId) is a failure, e.g. 11 = send failed."""
+        from core import sms
+        response = mock.Mock()
+        response.json.return_value = {"Value": "11", "RetStatus": 1, "StrRetStatus": "Ok"}
+        with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="u",
+                                 MELIPAYAMAK_PASSWORD="p", MELIPAYAMAK_FROM="5000"):
+            with mock.patch.object(sms.requests, "post", return_value=response):
+                result = sms.send_sms("09922021643", "تست")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], 11)
+        self.assertIn("ارسال", result["message"])
 
     def test_send_sms_maps_error_status(self):
         """A non-1 RetStatus returns ok=False with a message."""
@@ -79,6 +100,18 @@ class SmsModuleTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         post.assert_not_called()
 
+    def test_broken_contacts_lists_repeated_failures(self):
+        """A number is broken after two failed sends in a row; one success clears it."""
+        from core import sms
+        history = [
+            {"to": "09922021643", "ok": False, "status": "ارسال انجام نشد"},
+            {"to": "09922021643", "ok": False, "status": "ارسال انجام نشد"},
+            {"to": "09121234567", "ok": False, "status": "ارسال انجام نشد"},
+            {"to": "09121234567", "ok": True, "status": "ارسال شد"},
+            {"to": "09351234567", "ok": False, "status": "ارسال انجام نشد"},
+        ]
+        self.assertEqual(sms.broken_contacts(history), {"09922021643": "ارسال انجام نشد"})
+
 
 class SmsApiTests(unittest.TestCase):
     """Exercise the SMS admin routes as an admin."""
@@ -97,8 +130,10 @@ class SmsApiTests(unittest.TestCase):
         init_db()
         init_security_audit()
         self.config_path = os.path.join(self.tmp.name, "system_config.json")
+        from core import sms as sms_module
         self._patches = [mock.patch.object(settings, name, getattr(settings, name)) for name in _PATCHED]
         self._patches.append(mock.patch.object(users_routes, "_SYSTEM_CONFIG_FILE", self.config_path))
+        self._patches.append(mock.patch.object(sms_module, "HISTORY_FILE", os.path.join(self.tmp.name, "sms_history.json")))
         for p in self._patches:
             p.start()
         self.app = create_app()
@@ -166,6 +201,48 @@ class SmsApiTests(unittest.TestCase):
         self.assertEqual(body["rejected"], ["bad"])
         self.assertEqual(sender.call_count, 1)
 
+    def test_send_rejects_too_many_numbers(self):
+        """More than MAX_RECIPIENTS numbers in one request are rejected."""
+        from core.sms import MAX_RECIPIENTS
+        numbers = [f"0912000{i:04d}" for i in range(MAX_RECIPIENTS + 1)]
+        with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="u",
+                                 MELIPAYAMAK_PASSWORD="p", MELIPAYAMAK_FROM="5000"):
+            with mock.patch("core.sms.send_sms") as sender:
+                resp = self.client.post("/api/sms/send", json={"numbers": numbers, "text": "سلام"})
+        self.assertEqual(resp.status_code, 400)
+        sender.assert_not_called()
+
+    def test_send_pauses_between_numbers(self):
+        """A pause is added between consecutive sends."""
+        ok = {"ok": True, "message": "ارسال شد", "rec_id": "1", "phone": "09121234567"}
+        with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="u",
+                                 MELIPAYAMAK_PASSWORD="p", MELIPAYAMAK_FROM="5000"):
+            with mock.patch("core.sms.send_sms", return_value=ok):
+                with mock.patch("time.sleep") as sleep:
+                    resp = self.client.post("/api/sms/send", json={
+                        "numbers": ["09121234567", "09121234568", "09121234569"], "text": "سلام"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["sent"], 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_send_is_saved_in_history(self):
+        """Each sent SMS is saved and returned by the history route, newest first."""
+        ok = {"ok": True, "message": "ارسال شد", "rec_id": "7", "phone": "09121234567"}
+        with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="u",
+                                 MELIPAYAMAK_PASSWORD="p", MELIPAYAMAK_FROM="5000"):
+            with mock.patch("core.sms.send_sms", return_value=ok):
+                with mock.patch("time.sleep"):
+                    self.client.post("/api/sms/send", json={
+                        "numbers": ["09121234567", "09121234568"], "text": "سلام"})
+        resp = self.client.get("/api/sms/history")
+        self.assertEqual(resp.status_code, 200)
+        items = resp.get_json()["items"]
+        self.assertEqual([i["to"] for i in items], ["09121234568", "09121234567"])
+        self.assertEqual(items[0]["text"], "سلام")
+        self.assertTrue(items[0]["ok"])
+        self.assertEqual(items[0]["status"], "ارسال شد")
+        self.assertTrue(items[0]["at"])
+
     def test_test_sms_route(self):
         """The test route reports success and errors."""
         with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="u",
@@ -175,6 +252,20 @@ class SmsApiTests(unittest.TestCase):
                 resp = self.client.post("/api/system-settings/test-sms", json={"to": "09121234567"})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.get_json()["status"], "ok")
+
+    def test_contacts_health_route_flags_broken_numbers(self):
+        """The health route lists numbers whose last sends failed."""
+        from core import sms as sms_module
+        with open(sms_module.HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump([
+                {"to": "09922021643", "ok": False, "status": "ارسال انجام نشد", "at": "2026-12-22T09:00:00Z"},
+                {"to": "09922021643", "ok": False, "status": "ارسال انجام نشد", "at": "2026-12-22T09:01:00Z"},
+                {"to": "09121234567", "ok": True, "status": "ارسال شد", "at": "2026-12-22T09:01:00Z"},
+            ], f)
+        resp = self.client.get("/api/sms/contacts/health")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["broken"], {"09922021643": "ارسال انجام نشد"})
 
     def test_contacts_are_saved_and_normalized(self):
         """Contacts are saved with normalized numbers; invalid numbers are rejected."""
@@ -192,8 +283,10 @@ class SmsApiTests(unittest.TestCase):
         """The users page includes the SMS button and modal."""
         html = self.client.get("/users").get_data(as_text=True)
         self.assertIn("sms-send-modal", html)
+        self.assertIn("sms-use-sensor-status", html)
         self.assertIn("MELIPAYAMAK_USERNAME", html)
         self.assertIn("loadSmsSenders", html)
+        self.assertIn("sms-history-modal", html)
 
     def test_sms_senders_route(self):
         """The senders route returns the panel lines."""
@@ -208,7 +301,7 @@ class SmsApiTests(unittest.TestCase):
         """The test route accepts the credentials typed in the settings form."""
         from core import sms
         response = mock.Mock()
-        response.json.return_value = {"Value": "55", "RetStatus": 1, "StrRetStatus": "Ok"}
+        response.json.return_value = {"Value": "1234567890123456", "RetStatus": 1, "StrRetStatus": "Ok"}
         with mock.patch.multiple(settings, MELIPAYAMAK_USERNAME="",
                                  MELIPAYAMAK_PASSWORD="", MELIPAYAMAK_FROM=""):
             with mock.patch.object(sms.requests, "post", return_value=response) as post:

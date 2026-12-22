@@ -22,6 +22,7 @@
     <button class="ui-btn" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
     <button class="ui-btn ui-btn--warn" type="button" onclick="openGlobalSensorAlertModal()">🌡️ هشدار سنسور</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="openSmsSendModal()">📱 ارسال پیامک</button>
+    <button class="ui-btn" type="button" onclick="openSmsHistoryModal()">🕘 تاریخچه پیامک</button>
     <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
     <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
   {% endcall %}
@@ -170,7 +171,7 @@
   {% endcall %}
 
   {# ── Global sensor alert ────────────────────────────────────────── #}
-  {{ ui.modal_start('global-sensor-alert-modal', 'تنظیمات هشدار سنسور', 'هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل هشدار به گیرندگان انتخاب‌شده ارسال می‌شود.', 'ui-modal--lg', '🌡️', close_hook='closeGlobalSensorAlertModal') }}
+  {{ ui.modal_start('global-sensor-alert-modal', 'تنظیمات هشدار سنسور', 'هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل و/یا پیامک هشدار به گیرندگان انتخاب‌شده ارسال می‌شود.', 'ui-modal--lg', '🌡️', close_hook='closeGlobalSensorAlertModal') }}
     <label class="ui-choice">
       <input type="checkbox" id="gsa-enabled">
       <span class="ui-choice__copy">
@@ -186,7 +187,7 @@
         <div class="ui-field"><label class="ui-label" for="gsa-hum-high-warning">رطوبت بالا — هشدار (%)</label><input class="ui-input ui-ltr" id="gsa-hum-high-warning" type="number" value="70"></div>
         <div class="ui-field"><label class="ui-label" for="gsa-hum-high-critical">رطوبت بالا — بحرانی (%)</label><input class="ui-input ui-ltr" id="gsa-hum-high-critical" type="number" value="80"></div>
         <div class="ui-field"><label class="ui-label" for="gsa-hum-low-warning">رطوبت پایین — هشدار (%)</label><input class="ui-input ui-ltr" id="gsa-hum-low-warning" type="number" value="20"></div>
-        <div class="ui-field"><label class="ui-label" for="gsa-cooldown">فاصله ارسال (دقیقه)</label><input class="ui-input ui-ltr" id="gsa-cooldown" type="number" min="1" value="30"><span class="ui-hint">حداقل فاصله بین دو ایمیل هشدار</span></div>
+        <div class="ui-field"><label class="ui-label" for="gsa-cooldown">فاصله ارسال (دقیقه)</label><input class="ui-input ui-ltr" id="gsa-cooldown" type="number" min="1" value="30"><span class="ui-hint">حداقل فاصله بین دو هشدار</span></div>
         <div class="ui-field"><label class="ui-label" for="gsa-start-hour">ساعت شروع بازه ارسال</label><input class="ui-input ui-ltr" id="gsa-start-hour" type="number" min="0" max="23" value="0"></div>
         <div class="ui-field"><label class="ui-label" for="gsa-end-hour">ساعت پایان بازه ارسال</label><input class="ui-input ui-ltr" id="gsa-end-hour" type="number" min="0" max="24" value="24"></div>
       </div>
@@ -201,6 +202,11 @@
         <label class="ui-label" for="gsa-extra-emails">ایمیل‌های اضافی (غیر از کاربران سیستم)</label>
         <span class="ui-hint">ایمیل‌هایی که در لیست کاربران نیستند. هر ایمیل در یک خط.</span>
         <textarea class="ui-textarea ui-ltr" id="gsa-extra-emails" rows="3" placeholder="example@gmail.com"></textarea>
+      </div>
+
+      <div class="ui-field">
+        <label class="ui-check"><input type="checkbox" id="gsa-sms-enabled"> ارسال پیامک هشدار به همه مخاطبین پیامکی ذخیره‌شده</label>
+        <span class="ui-hint" id="gsa-sms-list">مخاطبین از فهرست «ارسال پیامک» خوانده می‌شوند.</span>
       </div>
     </fieldset>
   {% call ui.modal_end('انصراف', 'closeGlobalSensorAlertModal') %}
@@ -322,12 +328,69 @@
       <textarea class="ui-textarea ui-ltr" id="sms-extra-numbers" rows="2" placeholder="09123456789"></textarea>
     </div>
     <div class="ui-field">
+      <label class="ui-choice">
+        <input type="checkbox" id="sms-use-sensor-status" onchange="fillSmsSensorStatus(this.checked)">
+        <span class="ui-choice__copy"><strong>ارسال اطلاعات فعلی سنسور</strong><small>متن پیامک با وضعیت لحظه‌ای سنسور پر می‌شود (برای تست).</small></span>
+      </label>
+    </div>
+    <div class="ui-field">
       <label class="ui-label" for="sms-message">متن پیامک</label>
-      <textarea class="ui-textarea" id="sms-message" rows="4" maxlength="500" placeholder="متن پیامک را بنویسید..."></textarea>
+      <textarea class="ui-textarea" id="sms-message" rows="4" maxlength="480" placeholder="متن پیامک را بنویسید..."></textarea>
+      <p class="ui-hint" style="margin-top:4px">عبارت «لغو11» به‌صورت خودکار به انتهای متن اضافه می‌شود (الزام اپراتورها).</p>
     </div>
     <div id="sms-result" class="ui-alert" role="status" style="display:none"></div>
   {% call ui.modal_end('انصراف', 'closeSmsSendModal') %}
     <button class="ui-btn ui-btn--primary" id="sms-send-btn" type="button" onclick="sendSms()">📤 ارسال پیامک</button>
+  {% endcall %}
+
+  {# ── SMS history ───────────────────────────────────────────────── #}
+  {{ ui.modal_start('sms-history-modal', 'تاریخچه پیامک‌های ارسالی', 'آخرین ۵۰۰ پیامک ارسالی با گیرنده، متن، زمان و وضعیت.', 'ui-modal--lg', '🕘', close_hook='closeSmsHistoryModal') }}
+    <div class="ui-form-grid" style="margin-bottom:8px">
+      <div class="ui-field">
+        <label class="ui-label" for="sms-history-phone">گیرنده</label>
+        <input id="sms-history-phone" class="ui-input ui-ltr" type="text" placeholder="09...">
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="sms-history-status">وضعیت</label>
+        <select id="sms-history-status" class="ui-select">
+          <option value="">همه</option>
+          <option value="ارسال شد">ارسال شد</option>
+          <option value="ارسال انجام نشد">ناموفق</option>
+        </select>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="sms-history-limit">تعداد</label>
+        <select id="sms-history-limit" class="ui-select">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="250">250</option>
+          <option value="500">500</option>
+        </select>
+      </div>
+      <div class="ui-field">
+        <span class="ui-label" aria-hidden="true">&nbsp;</span>
+        <button class="ui-btn ui-btn--primary ui-btn--block" type="button" onclick="loadSmsHistory()">اعمال فیلتر</button>
+      </div>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th>گیرنده</th>
+            <th>متن</th>
+            <th>زمان</th>
+            <th>وضعیت</th>
+            <th>عملیات</th>
+          </tr>
+        </thead>
+        <tbody id="sms-history-tbody">
+          <tr><td colspan="5" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  {% call ui.modal_end('بستن', 'closeSmsHistoryModal') %}
+    <button class="ui-btn" type="button" onclick="clearSmsHistory()">🗑 پاک کردن همه</button>
+    <button class="ui-btn ui-btn--primary" type="button" onclick="loadSmsHistory()">↻ بارگذاری مجدد</button>
   {% endcall %}
 
   <div id="toast"></div>
@@ -848,9 +911,18 @@ async function openGlobalSensorAlertModal() {
       <input type="checkbox" name="gsa_users" value="${user.id}">
       <span class="ui-choice__copy"><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.email)}</small></span>
     </label>`).join('');
+  let contacts = [];
+  try { contacts = (await requestJson('/api/sms/contacts')).contacts || []; } catch (e) { contacts = []; }
+  await loadSmsBroken();
+  const brokenContacts = contacts.filter(c => smsBroken[c.phone]);
+  document.getElementById('gsa-sms-list').textContent = (contacts.length
+    ? 'مخاطبین: ' + contacts.map(c => (c.name ? `${c.name} (${c.phone})` : c.phone) + (smsBroken[c.phone] ? ' [پیامک نمی‌رسد]' : '')).join('، ')
+    : 'هنوز مخاطب پیامکی ذخیره نشده است.')
+    + (brokenContacts.length ? ` — هشدار: ${brokenContacts.length} شماره پیامک را دریافت نمی‌کند.` : '');
   try {
     const cfg = await requestJson('/api/sensor-alert');
     document.getElementById('gsa-enabled').checked = !!cfg.enabled;
+    document.getElementById('gsa-sms-enabled').checked = cfg.sms_enabled !== false;
     document.getElementById('gsa-temp-warning').value = cfg.temp_warning != null ? cfg.temp_warning : 30;
     document.getElementById('gsa-temp-critical').value = cfg.temp_critical != null ? cfg.temp_critical : 35;
     document.getElementById('gsa-hum-high-warning').value = cfg.hum_warning_high != null ? cfg.hum_warning_high : 70;
@@ -882,6 +954,7 @@ async function saveGlobalSensorAlert() {
   const payload = {
     enabled: document.getElementById('gsa-enabled').checked,
     user_ids: uids.map(Number), recipient_emails: all,
+    sms_enabled: document.getElementById('gsa-sms-enabled').checked,
     temp_warning: parseFloat(document.getElementById('gsa-temp-warning').value) || 30,
     temp_critical: parseFloat(document.getElementById('gsa-temp-critical').value) || 35,
     hum_warning_high: parseFloat(document.getElementById('gsa-hum-high-warning').value) || 70,
@@ -989,18 +1062,30 @@ async function testSystemEmail() {
 
 /* ─── SMS (Melipayamak) ─────────────────────────────────────────── */
 let smsContacts = [];
+// {phone: last error} for the contacts whose last sends failed.
+let smsBroken = {};
+
+async function loadSmsBroken() {
+  try { smsBroken = (await requestJson('/api/sms/contacts/health')).broken || {}; }
+  catch (e) { smsBroken = {}; }
+}
 
 function renderSmsContacts() {
   const list = document.getElementById('sms-contact-list');
   if (!list) return;
-  list.innerHTML = smsContacts.length
+  const broken = smsContacts.filter(contact => smsBroken[contact.phone]);
+  const warning = broken.length
+    ? `<div class="ui-alert ui-alert--danger" style="margin-bottom:8px">این شماره‌ها پیامک را دریافت نمی‌کنند: ${broken.map(contact => escapeHtml(`${contact.phone} (${smsBroken[contact.phone]})`)).join('، ')}</div>`
+    : '';
+  list.innerHTML = warning + (smsContacts.length
     ? smsContacts.map((contact, idx) => `
         <label class="ui-choice">
           <input type="checkbox" name="sms_contacts" value="${escapeHtml(contact.phone)}">
           <span class="ui-choice__copy"><strong>${escapeHtml(contact.name || contact.phone)}</strong><small>${escapeHtml(contact.phone)}</small></span>
+          ${smsBroken[contact.phone] ? '<span class="ui-status is-error">پیامک نمی‌رسد</span>' : ''}
           <button class="ui-btn ui-btn--danger ui-btn--sm" type="button" onclick="event.preventDefault();deleteSmsContact(${idx})">×</button>
         </label>`).join('')
-    : '<span class="ui-muted ui-text-sm">هنوز مخاطبی ذخیره نشده است.</span>';
+    : '<span class="ui-muted ui-text-sm">هنوز مخاطبی ذخیره نشده است.</span>');
 }
 
 async function saveSmsContacts() {
@@ -1056,8 +1141,26 @@ async function openSmsSendModal() {
     const d = await r.json();
     smsContacts = d.contacts || [];
   } catch (e) { smsContacts = []; }
+  await loadSmsBroken();
   renderSmsContacts();
+  const sensorTick = document.getElementById('sms-use-sensor-status');
+  if (sensorTick) sensorTick.checked = false;
   document.getElementById('sms-send-modal').style.display = 'flex';
+}
+
+async function fillSmsSensorStatus(checked) {
+  if (!checked) return;
+  const box = document.getElementById('sms-message');
+  const result = document.getElementById('sms-result');
+  try {
+    const d = await requestJson('/api/sms/sensor-text');
+    box.value = d.text || '';
+    if (result) result.style.display = 'none';
+    showToast('متن با وضعیت فعلی سنسور پر شد');
+  } catch (e) {
+    document.getElementById('sms-use-sensor-status').checked = false;
+    showToast('خطا در خواندن وضعیت سنسور: ' + e.message, 'error');
+  }
 }
 
 function closeSmsSendModal() {
@@ -1069,11 +1172,17 @@ async function sendSms() {
   const message = document.getElementById('sms-message').value.trim();
   const numbers = getChoiceValues('sms-contact-list');
   const rawExtra = document.getElementById('sms-extra-numbers').value || '';
-  rawExtra.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean).forEach(n => numbers.push(n));
+  const extraNumbers = rawExtra.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
+  extraNumbers.forEach(n => numbers.push(n));
   const result = document.getElementById('sms-result');
   result.style.display = 'none';
   if (!numbers.length) { showToast('حداقل یک گیرنده انتخاب کنید', 'error'); return; }
   if (!message) { showToast('متن پیامک را بنویسید', 'error'); return; }
+  const knownPhones = new Set(smsContacts.map(c => c.phone));
+  const newExtras = extraNumbers.filter(n => !knownPhones.has(n));
+  const saveExtras = newExtras.length
+    ? confirm(`این شماره‌ها در لیست مخاطبین نیستند:\n${newExtras.join('\n')}\n\nبه لیست مخاطبین ذخیره شوند؟`)
+    : false;
 
   setButtonLoading(btn, true, 'در حال ارسال...');
   try {
@@ -1092,6 +1201,23 @@ async function sendSms() {
         + (d.rejected && d.rejected.length ? `<br>شماره‌های نامعتبر: ${escapeHtml(d.rejected.join('، '))}` : '');
       result.style.display = 'flex';
       showToast(d.failed ? 'بعضی پیامک‌ها ارسال نشد' : 'پیامک ارسال شد', d.failed ? 'warning' : 'success');
+      await loadSmsBroken();
+      renderSmsContacts();
+      if (saveExtras) {
+        const added = (d.results || []).map(item => item.phone).filter(p => p && !knownPhones.has(p));
+        if (added.length) {
+          const before = smsContacts.slice();
+          smsContacts.push(...added.map(phone => ({ name: '', phone })));
+          try {
+            await saveSmsContacts();
+            showToast('شماره‌های جدید در مخاطبین ذخیره شد');
+          } catch (e) {
+            smsContacts = before;
+            renderSmsContacts();
+            showToast(e.message, 'error');
+          }
+        }
+      }
     } else {
       result.className = 'ui-alert ui-alert--danger';
       result.textContent = d.error || 'خطا در ارسال پیامک';
@@ -1135,6 +1261,75 @@ async function loadSmsSenders() {
 
 function pickSmsSender(number) {
   document.getElementById('ss-sms-from').value = number;
+}
+
+function formatSmsTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return escapeHtml(value);
+  return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'medium' }).format(date);
+}
+
+async function loadSmsHistory() {
+  const tbody = document.getElementById('sms-history-tbody');
+  tbody.innerHTML = '<tr><td colspan="5" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
+  try {
+    const params = new URLSearchParams();
+    const phone = (document.getElementById('sms-history-phone')?.value || '').trim();
+    const status = document.getElementById('sms-history-status')?.value || '';
+    const limit = document.getElementById('sms-history-limit')?.value || '';
+    if (phone) params.set('to', phone);
+    if (status) params.set('status', status);
+    if (limit) params.set('limit', limit);
+    const url = '/api/sms/history' + (params.toString() ? '?' + params.toString() : '');
+    const r = await apiFetch(url);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'خطا در دریافت تاریخچه');
+    const items = d.items || [];
+    tbody.innerHTML = items.length
+      ? items.map((item, idx) => `<tr>
+          <td class="ui-ltr">${escapeHtml(item.to || '')}</td>
+          <td style="white-space:pre-wrap">${escapeHtml(item.text || '')}</td>
+          <td class="ui-ltr">${formatSmsTime(item.at)}</td>
+          <td>${item.ok ? '<span class="ui-status is-success">' : '<span class="ui-status is-error">'}${escapeHtml(item.status || (item.ok ? 'ارسال شد' : 'ناموفق'))}</span></td>
+          <td><button class="ui-btn ui-btn--sm" type="button" onclick="deleteSmsHistoryItem(${idx})">🗑</button></td>
+        </tr>`).join('')
+      : '<tr><td colspan="5" class="ui-table__empty">هنوز پیامکی ارسال نشده است.</td></tr>';
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" class="ui-table__empty">${escapeHtml(e.message)}</td></tr>`;
+  }
+}
+
+async function deleteSmsHistoryItem(index) {
+  try {
+    const r = await apiFetch('/api/sms/history/' + index, { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'خطا در حذف');
+    await loadSmsHistory();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast(e.message, 'error'); else alert(e.message);
+  }
+}
+
+async function clearSmsHistory() {
+  if (!confirm('کل تاریخچه پاک شود؟')) return;
+  try {
+    const r = await apiFetch('/api/sms/history', { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'خطا در حذف');
+    await loadSmsHistory();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast(e.message, 'error'); else alert(e.message);
+  }
+}
+
+function openSmsHistoryModal() {
+  document.getElementById('sms-history-modal').style.display = 'flex';
+  loadSmsHistory();
+}
+
+function closeSmsHistoryModal() {
+  document.getElementById('sms-history-modal').style.display = 'none';
 }
 
 async function testSystemSms() {

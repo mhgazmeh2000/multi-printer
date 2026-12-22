@@ -21,6 +21,13 @@ class SensorAlertDeliveryTests(unittest.TestCase):
         mail_patch = patch('utils.send_email', return_value=True)
         self.send = mail_patch.start()
         self.addCleanup(mail_patch.stop)
+        # Never touch the real saved contacts or the real SMS network in tests.
+        contacts_patch = patch.object(sensor_alert, '_saved_sms_contacts', return_value=[])
+        contacts_patch.start()
+        self.addCleanup(contacts_patch.stop)
+        sms_patch = patch('core.sms.send_sms')
+        self.sms_send = sms_patch.start()
+        self.addCleanup(sms_patch.stop)
 
     def test_critical_temperature_renders_percent_css_and_sends_once(self):
         readings = [{'status': 'active', 'kind': 'temperature', 'value': 41, 'port': 1}]
@@ -71,6 +78,40 @@ class SensorAlertDeliveryTests(unittest.TestCase):
             sensor_alert.check_and_send_sensor_alert('192.0.2.1', 'Room', readings)
         logged.assert_called_once()
         self.assertEqual(sensor_alert._last_sent, {})
+
+    def test_sms_alert_is_sent_to_saved_contacts_and_recorded(self):
+        config = {'enabled': True, 'recipient_emails': [], 'user_ids': [],
+                  'temp_warning': 30, 'temp_critical': 35, 'cooldown_minutes': 30}
+        readings = [{'status': 'active', 'kind': 'temperature', 'value': 41, 'port': 1}]
+        ok = {'ok': True, 'message': 'ارسال شد', 'rec_id': '5', 'phone': '09121234567'}
+        with patch.object(sensor_alert, 'load_config', return_value=config):
+            with patch.object(sensor_alert, '_saved_sms_contacts',
+                              return_value=['+989121234567', '09121234567', 'bad']):
+                with patch('core.sms.send_sms', return_value=ok) as sender:
+                    with patch('core.sms.record_history') as history:
+                        with patch('core.sms.now_utc', return_value='2026-01-01T00:00:00Z'):
+                            with patch.object(sensor_alert, '_pending', {}), patch.object(sensor_alert, '_last_sent', {}):
+                                sensor_alert.check_and_send_sensor_alert('192.0.2.9', 'Room', readings)
+                                sender.assert_not_called()
+                                sensor_alert.check_and_send_sensor_alert('192.0.2.9', 'Room', readings)
+                                sensor_alert.check_and_send_sensor_alert('192.0.2.9', 'Room', readings)
+        sender.assert_called_once()
+        self.assertEqual(sender.call_args.args[0], '09121234567')
+        self.assertIn('41.0', sender.call_args.args[1])
+        history.assert_called_once()
+        entry = history.call_args.args[0][0]
+        self.assertEqual(entry['to'], '09121234567')
+        self.assertTrue(entry['ok'])
+        self.assertEqual(entry['at'], '2026-01-01T00:00:00Z')
+        self.send.assert_not_called()
+        with patch.object(sensor_alert, 'load_config', return_value={
+                'enabled': True, 'sms_enabled': False}):
+            with patch.object(sensor_alert, '_saved_sms_contacts', return_value=['09121234567']):
+                with patch('core.sms.send_sms') as sender2, patch.object(sensor_alert, '_pending', {}), \
+                        patch.object(sensor_alert, '_last_sent', {}):
+                    sensor_alert.check_and_send_sensor_alert('192.0.2.9', 'Room', readings)
+                    sensor_alert.check_and_send_sensor_alert('192.0.2.9', 'Room', readings)
+        sender2.assert_not_called()
 
     def test_single_alert_poll_sends_nothing_until_next_poll_confirms(self):
         readings = [{'status': 'active', 'kind': 'humidity', 'value': 0, 'port': 1}]
