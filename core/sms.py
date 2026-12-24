@@ -73,6 +73,12 @@ BROKEN_AFTER_FAILURES = 2
 
 # Melipayamak return statuses with a Persian message for the admin panel.
 ERROR_MESSAGES = {
+    -112: "دسترسی وب‌سرویس برای این حساب غیرفعال است",
+    -111: "IP سرور در فهرست IPهای مجاز ثبت نشده است",
+    -110: "باید از کلید API به‌جای رمز ورود استفاده شود",
+    -109: "تنظیم IP مجاز برای استفاده از API الزامی است",
+    -108: "IP سرور به دلیل تلاش‌های ناموفق مسدود شده است",
+    -100: "خطای داخلی یا پارامتر نامعتبر",
     0: "نام کاربری یا رمز وب‌سرویس نادرست است",
     2: "اعتبار کافی نیست",
     3: "محدودیت ارسال روزانه",
@@ -82,7 +88,7 @@ ERROR_MESSAGES = {
     7: "متن حاوی کلمه فیلترشده است",
     9: "ارسال از خطوط عمومی از طریق وب‌سرویس مجاز نیست",
     10: "کاربر فعال نیست",
-    11: "ارسال انجام نشد",
+    11: "ارسال نشد: شماره در لیست سیاه مخابرات است (پیامک تبلیغاتی بسته)",
     12: "مدارک کاربر کامل نیست",
     14: "متن حاوی لینک است",
     15: "عبارت «لغو 11» در انتهای متن وجود ندارد",
@@ -90,8 +96,6 @@ ERROR_MESSAGES = {
     17: "متن پیامک خالی است",
     18: "شماره موبایل معتبر نیست",
     19: "سقف ارسال روزانه API تکمیل شده است",
-    -100: "خطای داخلی یا پارامتر نامعتبر",
-    -110: "باید از کلید API به‌جای رمز ورود استفاده شود",
 }
 
 
@@ -192,7 +196,8 @@ def with_opt_out(text: str) -> str:
     return (body + "\n" + OPT_OUT_TAG) if body else body
 
 
-def send_sms(to: str, text: str, username: str = "", api_key: str = "", sender: str = "") -> dict:
+def send_sms(to: str, text: str, username: str = "", api_key: str = "", sender: str = "",
+             is_flash: bool = False) -> dict:
     """Send one SMS and return {ok, code, message, rec_id, phone}."""
     phone = normalize_phone(to)
     if not phone:
@@ -207,7 +212,7 @@ def send_sms(to: str, text: str, username: str = "", api_key: str = "", sender: 
         return {"ok": False, "code": None, "message": "تنظیمات ملی پیامک کامل نیست", "rec_id": None, "phone": phone}
 
     payload = {"username": user, "password": key, "to": phone, "from": from_number,
-               "text": body, "isFlash": False}
+               "text": body, "isFlash": bool(is_flash)}
     try:
         data = _post(API_URL, payload)
     except Exception as exc:
@@ -440,6 +445,105 @@ def delete_history_entries(*, index=None, indices=None, to=None, phone=None, rec
     # no criteria -> clear all
     _rewrite_history([])
     return original
+
+
+# Delivery status codes returned by Melipayamak GetDeliveries2.
+DELIVERY_STATUS_LABELS = {
+    1: "رسیده به گوشی",
+    0: "ارسال شده به مخابرات",
+    8: "رسیده به مخابرات",
+    200: "ارسال شده",
+    2: "نرسیده به گوشی",
+    16: "نرسیده به مخابرات",
+    3: "خطای مخابراتی",
+    5: "خطای نامشخص",
+    35: "شماره در لیست سیاه",
+    100: "نامشخص",
+    300: "فیلتر شده",
+    400: "در صف ارسال",
+    500: "عدم پذیرش توسط اپراتور",
+    255: "در انتظار گزارش",
+    -1: "ارسال نشده",
+}
+
+# Codes that mean "not final yet" and should be re-checked.
+PENDING_DELIVERY_CODES = {None, 0, 5, 8, 100, 200, 255, 400}
+
+DELIVERIES_URL = "https://rest.payamak-panel.com/api/SendSMS/GetDeliveries2"
+
+
+def delivery_status_label(code) -> str:
+    """Persian label for a Melipayamak delivery code."""
+    if code is None:
+        return "نامشخص"
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return str(code)
+    return DELIVERY_STATUS_LABELS.get(code, f"کد {code}")
+
+
+def get_delivery_status(rec_id, username: str = "", api_key: str = "") -> tuple:
+    """Return (code, label) for a given recId using GetDeliveries2."""
+    if not rec_id:
+        return (None, "بدون شناسه")
+    user = (username or getattr(settings, "MELIPAYAMAK_USERNAME", "") or "").strip()
+    key = (api_key or getattr(settings, "MELIPAYAMAK_PASSWORD", "") or "").strip()
+    try:
+        data = _post(DELIVERIES_URL, {"username": user, "password": key, "recId": rec_id})
+    except Exception as exc:
+        log.exception("Failed to get delivery status for %s: %s", rec_id, exc)
+        return (None, "خطا در ارتباط با سامانه پیامک")
+    raw = str(data.get("Value", "") or "").strip()
+    code = int(raw) if raw.lstrip("-").isdigit() else None
+    return (code, delivery_status_label(code))
+
+
+def refresh_delivery_status(history=None, *, to=None, at=None, rec_id=None,
+                           all: bool = False, pending_only: bool = True) -> list:
+    """Refresh delivery codes for matching history entries. Returns updated entries."""
+    items = load_history() if history is None else list(history)
+
+    def phone_ok(e):
+        if not to:
+            return True
+        norm = normalize_phone(to)
+        ephone = normalize_phone(e.get("to")) or str(e.get("to") or "").strip()
+        if norm:
+            return ephone == norm
+        return str(to) in str(e.get("to") or "")
+
+    def time_ok(e):
+        if not at:
+            return True
+        eat = str(e.get("at") or "")
+        ts = str(at)
+        return eat == ts or ts in eat
+
+    def rec_ok(e):
+        if not rec_id:
+            return True
+        return str(e.get("rec_id") or "") == str(rec_id)
+
+    updated = []
+    for e in items:
+        if not isinstance(e, dict):
+            continue
+        if not e.get("rec_id"):
+            continue
+        if not (phone_ok(e) and time_ok(e) and rec_ok(e)):
+            continue
+        if not all:
+            cur = e.get("delivery_code")
+            if pending_only and cur is not None and cur not in PENDING_DELIVERY_CODES:
+                continue
+        code, label = get_delivery_status(e.get("rec_id"))
+        e["delivery_code"] = code
+        e["delivery_status"] = label
+        updated.append(e)
+    if updated:
+        _rewrite_history(items)
+    return updated
 
 
 # Backwards/alias names

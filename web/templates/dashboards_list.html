@@ -151,7 +151,7 @@ function closeCreateModal() {
 async function submitCreateDashboard() {
   const title = document.getElementById('dash-new-title').value.trim();
   const description = document.getElementById('dash-new-desc').value.trim();
-  if (!title) { alert('لطفاً عنوان داشبورد را وارد نمایید.'); return; }
+  if (!title) { showToast('لطفاً عنوان داشبورد را وارد نمایید.', 'error'); return; }
 
   try {
     const res = await apiFetch('/api/dashboards', {
@@ -169,7 +169,7 @@ async function submitCreateDashboard() {
 }
 
 async function deleteDashboard(uid) {
-  if (!confirm('آیا از حذف این داشبورد اطمینان دارید؟')) return;
+  if (!(await showConfirm('آیا از حذف این داشبورد اطمینان دارید؟'))) return;
   try {
     const res = await apiFetch('/api/dashboards/' + encodeURIComponent(uid), { method: 'DELETE' });
     if (!res.ok) {

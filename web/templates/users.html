@@ -24,6 +24,7 @@
     <button class="ui-btn ui-btn--primary" type="button" onclick="openSmsSendModal()">📱 ارسال پیامک</button>
     <button class="ui-btn" type="button" onclick="openSmsHistoryModal()">🕘 تاریخچه ارسال‌ها</button>
     <button class="ui-btn" type="button" onclick="openEmailContactsModal()">📧 مخاطبین ایمیل</button>
+    <button class="ui-btn ui-btn--primary" type="button" onclick="openEmailSendModal()">📧 ارسال ایمیل</button>
     <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
     <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
   {% endcall %}
@@ -32,6 +33,10 @@
     {% call ui.panel_start('کاربران سیستم', '👤') %}
       <span class="ui-status" id="users-status" aria-live="polite">در حال بارگذاری...</span>
     {% endcall %}
+      <div class="ui-row" style="gap:8px;margin-bottom:8px">
+        <input class="ui-input" id="users-filter" type="search" placeholder="جستجو در کاربران..." style="flex:1">
+        <button class="ui-btn ui-btn--sm" type="button" onclick="document.getElementById('users-filter').value='';filterUsersTable();">پاک‌سازی</button>
+      </div>
       <div class="ui-table-wrap">
         <table class="ui-table">
           <thead>
@@ -242,6 +247,14 @@
         <label class="ui-label" for="ss-mail-password">رمز عبور / App Password</label>
         <input type="password" id="ss-mail-password" class="ui-input ui-ltr">
       </div>
+      <div class="ui-row">
+        <div class="ui-field" style="flex:1;margin:0">
+          <label class="ui-label" for="ss-mail-test-to">ایمیل تست</label>
+          <input type="email" id="ss-mail-test-to" class="ui-input ui-ltr" placeholder="example@gmail.com">
+        </div>
+        <button class="ui-btn ui-btn--primary" type="button" id="ss-mail-test-btn" onclick="testSystemEmail()">✉️ تست ایمیل</button>
+      </div>
+      <div id="ss-mail-test-result" class="ui-alert" role="status" style="display:none"></div>
     </fieldset>
 
     <fieldset class="ui-fieldset">
@@ -328,6 +341,12 @@
       </label>
     </div>
     <div class="ui-field">
+      <label class="ui-choice">
+        <input type="checkbox" id="sms-use-flash">
+        <span class="ui-choice__copy"><strong>ارسال فوری (Flash)</strong><small>روی صفحهٔ گوشی نمایش داده می‌شود و تحویل آن قابل‌اعتمادتر است، اما ذخیره نمی‌شود.</small></span>
+      </label>
+    </div>
+    <div class="ui-field">
       <label class="ui-label" for="sms-message">متن پیامک</label>
       <textarea class="ui-textarea" id="sms-message" rows="4" maxlength="480" placeholder="متن پیامک را بنویسید..."></textarea>
       <p class="ui-hint" style="margin-top:4px">عبارت «لغو11» به‌صورت خودکار به انتهای متن اضافه می‌شود (الزام اپراتورها).</p>
@@ -383,16 +402,18 @@
             <th>متن</th>
             <th>زمان</th>
             <th>وضعیت</th>
+            <th>وضعیت تحویل</th>
             <th>عملیات</th>
           </tr>
         </thead>
         <tbody id="sms-history-tbody">
-          <tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>
+          <tr><td colspan="7" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>
         </tbody>
       </table>
     </div>
   {% call ui.modal_end('بستن', 'closeSmsHistoryModal') %}
     <button class="ui-btn" type="button" onclick="clearSmsHistory()">🗑 پاک کردن همه</button>
+    <button class="ui-btn" type="button" onclick="refreshSmsDelivery()">🔄 بروزرسانی وضعیت تحویل</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="loadSmsHistory()">↻ بارگذاری مجدد</button>
   {% endcall %}
 
@@ -406,6 +427,36 @@
     <div id="email-contact-list" class="ui-choice-grid ui-checklist"></div>
   {% call ui.modal_end('بستن', 'closeEmailContactsModal') %}
     <button class="ui-btn ui-btn--primary" type="button" onclick="loadEmailContacts()">↻ بارگذاری مجدد</button>
+  {% endcall %}
+
+  {# ── Send Email ──────────────────────────────────────────────── #}
+  {{ ui.modal_start('email-send-modal', 'ارسال ایمیل', 'گیرندگان را انتخاب کنید یا ایمیل اضافه کنید، متن را بنویسید و ارسال کنید.', 'ui-modal--lg', '📧', close_hook='closeEmailSendModal') }}
+    <div class="ui-modal__section">
+      <span class="ui-modal__section-title">مخاطبین ذخیره‌شده</span>
+      <div id="email-send-contact-list" class="ui-choice-grid"></div>
+      <div class="ui-row ui-row--between" style="margin-top:8px">
+        <input class="ui-input" id="email-send-contact-name" type="text" placeholder="نام (اختیاری)" style="flex:1">
+        <input class="ui-input ui-ltr" id="email-send-contact-email" type="email" placeholder="example@gmail.com" style="flex:1">
+        <button class="ui-btn ui-btn--sm" type="button" onclick="addEmailSendContact()">➕ افزودن مخاطب</button>
+      </div>
+    </div>
+    <div class="ui-field">
+      <label class="ui-label" for="email-extra-emails">ایمیل‌های دیگر (هر ایمیل در یک خط یا با کاما)</label>
+      <textarea class="ui-textarea ui-ltr" id="email-extra-emails" rows="2" placeholder="user@example.com"></textarea>
+    </div>
+    <div class="ui-field">
+      <label class="ui-choice">
+        <input type="checkbox" id="email-use-sensor-status" onchange="fillEmailSensorStatus(this.checked)">
+        <span class="ui-choice__copy"><strong>ارسال اطلاعات فعلی سنسور</strong><small>متن ایمیل با وضعیت لحظه‌ای سنسور پر می‌شود (برای تست).</small></span>
+      </label>
+    </div>
+    <div class="ui-field">
+      <label class="ui-label" for="email-message">متن ایمیل</label>
+      <textarea class="ui-textarea" id="email-message" rows="6" placeholder="متن ایمیل را بنویسید..."></textarea>
+    </div>
+    <div id="email-result" class="ui-alert" role="status" style="display:none"></div>
+  {% call ui.modal_end('انصراف', 'closeEmailSendModal') %}
+    <button class="ui-btn ui-btn--primary" id="email-send-btn" type="button" onclick="sendEmailMessages()">📤 ارسال ایمیل</button>
   {% endcall %}
 
   <div id="toast"></div>
@@ -754,6 +805,17 @@ function bindRoleSelects() {
   });
 }
 
+function filterUsersTable() {
+  const q = (document.getElementById('users-filter')?.value || '').trim().toLowerCase();
+  const rows = document.querySelectorAll('#users-tbody tr');
+  rows.forEach(row => {
+    if (row.querySelector('.ui-table__empty')) { row.style.display = ''; return; }
+    const text = row.textContent.toLowerCase();
+    row.style.display = (!q || text.includes(q)) ? '' : 'none';
+  });
+}
+document.addEventListener('input', (e) => { if (e.target && e.target.id === 'users-filter') filterUsersTable(); });
+
 async function loadUsers({ silent = false } = {}) {
   const tbody = document.getElementById('users-tbody');
   if (!silent) setUsersStatus('در حال دریافت کاربران...');
@@ -766,6 +828,7 @@ async function loadUsers({ silent = false } = {}) {
       ? usersCache.map(createUsersRow).join('')
       : `<tr><td colspan="6" class="ui-table__empty">کاربری یافت نشد.</td></tr>`;
     bindRoleSelects();
+    filterUsersTable();
     setUsersStatus(`${data.total} کاربر بارگذاری شد`, 'success');
   } catch (err) {
     setUsersStatus(err.message, 'error');
@@ -829,8 +892,8 @@ async function toggleVerify(event, userId, isVerified) {
 }
 
 async function deleteUser(event, userId, username) {
-  if (!confirm(`آیا از حذف کاربر «${username}» مطمئن هستید؟`)) return;
-  if (!confirm('این عملیات برگشت‌ناپذیر است. حذف نهایی انجام شود؟')) return;
+  if (!(await showConfirm(`آیا از حذف کاربر «${username}» مطمئن هستید؟`))) return;
+  if (!(await showConfirm('این عملیات برگشت‌ناپذیر است. حذف نهایی انجام شود؟'))) return;
 
   const button = event?.currentTarget;
   setButtonLoading(button, true, 'در حال حذف...');
@@ -1039,7 +1102,7 @@ async function saveSystemSettings() {
 }
 
 async function disableAllCaptcha() {
-  if (!confirm('کپچا برای فرم‌های ورود، ثبت‌نام و تماس خاموش شود؟')) return;
+  if (!(await showConfirm('کپچا برای فرم‌های ورود، ثبت‌نام و تماس خاموش شود؟'))) return;
   const none = document.querySelector('input[name="ss-captcha-provider"][value="none"]');
   if (none) none.checked = true;
   await saveSystemSettings();
@@ -1122,7 +1185,7 @@ async function addSmsContact() {
 }
 
 async function deleteSmsContact(idx) {
-  if (!confirm('این مخاطب حذف شود؟')) return;
+  if (!(await showConfirm('این مخاطب حذف شود؟'))) return;
   const removed = smsContacts.splice(idx, 1);
   try {
     await saveSmsContacts();
@@ -1181,7 +1244,7 @@ async function sendSms() {
   const knownPhones = new Set(smsContacts.map(c => c.phone));
   const newExtras = extraNumbers.filter(n => !knownPhones.has(n));
   const saveExtras = newExtras.length
-    ? confirm(`این شماره‌ها در لیست مخاطبین نیستند:\n${newExtras.join('\n')}\n\nبه لیست مخاطبین ذخیره شوند؟`)
+    ? await showConfirm(`این شماره‌ها در لیست مخاطبین نیستند:\n${newExtras.join('\n')}\n\nبه لیست مخاطبین ذخیره شوند؟`)
     : false;
 
   setButtonLoading(btn, true, 'در حال ارسال...');
@@ -1189,7 +1252,7 @@ async function sendSms() {
     const r = await apiFetch('/api/sms/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ numbers, text: message }),
+      body: JSON.stringify({ numbers, text: message, is_flash: document.getElementById('sms-use-flash')?.checked || false }),
     });
     const d = await r.json();
     if (r.ok && d.status === 'ok') {
@@ -1272,7 +1335,7 @@ function formatSmsTime(value) {
 
 async function loadSmsHistory() {
   const tbody = document.getElementById('sms-history-tbody');
-  tbody.innerHTML = '<tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
+  tbody.innerHTML = '<tr><td colspan="7" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
   try {
     const params = new URLSearchParams();
     const phone = (document.getElementById('sms-history-phone')?.value || '').trim();
@@ -1295,11 +1358,32 @@ async function loadSmsHistory() {
           <td style="white-space:pre-wrap">${escapeHtml(item.text || '')}</td>
           <td class="ui-ltr">${formatSmsTime(item.at)}</td>
           <td>${item.ok ? '<span class="ui-status is-success">' : '<span class="ui-status is-error">'}${escapeHtml(item.status || (item.ok ? 'ارسال شد' : 'ناموفق'))}</span></td>
-          <td><button class="ui-btn ui-btn--sm" type="button" data-phone="${escapeHtml(item.to || '')}" data-at="${escapeHtml(item.at || '')}" onclick="deleteSmsHistoryItem(this)">🗑</button></td>
+          <td>${escapeHtml(item.delivery_status || (item.channel === 'email' ? '—' : 'در انتظار'))}</td>
+          <td><button class="ui-btn ui-btn--sm" type="button" data-phone="${escapeHtml(item.to || '')}" data-at="${escapeHtml(item.at || '')}" data-recid="${escapeHtml(item.rec_id || '')}" onclick="deleteSmsHistoryItem(this)">🗑</button></td>
         </tr>`).join('')
-      : '<tr><td colspan="6" class="ui-table__empty">هنوز پیامی ارسال نشده است.</td></tr>';
+      : '<tr><td colspan="7" class="ui-table__empty">هنوز پیامی ارسال نشده است.</td></tr>';
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6" class="ui-table__empty">${escapeHtml(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="ui-table__empty">${escapeHtml(e.message)}</td></tr>`;
+  }
+}
+
+async function refreshSmsDelivery() {
+  const btn = event && event.target;
+  try {
+    if (btn) btn.disabled = true;
+    const r = await apiFetch('/api/sms/history/refresh-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pending_only: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'خطا در بروزرسانی وضعیت');
+    showToast(`وضعیت ${d.updated || 0} پیامک بروزرسانی شد`, 'success');
+    await loadSmsHistory();
+  } catch (e) {
+    showToast(e.message || 'خطا', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1359,7 +1443,7 @@ async function addEmailContact() {
 }
 
 async function deleteEmailContact(idx) {
-  if (!confirm('این مخاطب حذف شود؟')) return;
+  if (!(await showConfirm('این مخاطب حذف شود؟'))) return;
   const removed = emailContacts.splice(idx, 1);
   try {
     await saveEmailContacts();
@@ -1383,7 +1467,7 @@ async function deleteSmsHistoryItem(btn) {
   const phone = (btn && btn.dataset) ? btn.dataset.phone : '';
   const at = (btn && btn.dataset) ? btn.dataset.at : '';
   if (!phone || !at) { showToast('اطلاعات ردیف ناقص است', 'error'); return; }
-  if (!confirm('حذف این ردیف از تاریخچه؟')) return;
+  if (!(await showConfirm('حذف این ردیف از تاریخچه؟'))) return;
   try {
     const r = await apiFetch('/api/sms/history', {
       method: 'DELETE',
@@ -1394,19 +1478,19 @@ async function deleteSmsHistoryItem(btn) {
     if (!r.ok) throw new Error(d.error || 'خطا در حذف');
     await loadSmsHistory();
   } catch (e) {
-    if (typeof showToast === 'function') showToast(e.message, 'error'); else alert(e.message);
+    if (typeof showToast === 'function') showToast(e.message, 'error'); else showToast(e.message, 'error');
   }
 }
 
 async function clearSmsHistory() {
-  if (!confirm('کل تاریخچه پاک شود؟')) return;
+  if (!(await showConfirm('کل تاریخچه پاک شود؟'))) return;
   try {
     const r = await apiFetch('/api/sms/history', { method: 'DELETE' });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'خطا در حذف');
     await loadSmsHistory();
   } catch (e) {
-    if (typeof showToast === 'function') showToast(e.message, 'error'); else alert(e.message);
+    if (typeof showToast === 'function') showToast(e.message, 'error'); else showToast(e.message, 'error');
   }
 }
 
@@ -1444,6 +1528,168 @@ async function testSystemSms() {
     result.style.display = 'flex';
   } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   finally { setButtonLoading(btn, false); }
+}
+
+/* ─── Email send (mirrors SMS) ─────────────────────────────────── */
+let emailSendContacts = [];
+
+async function loadEmailSendContacts() {
+  try {
+    const d = await requestJson('/api/email/contacts');
+    emailSendContacts = d.contacts || [];
+  } catch (e) { emailSendContacts = []; }
+  renderEmailSendContacts();
+}
+
+function renderEmailSendContacts() {
+  const list = document.getElementById('email-send-contact-list');
+  if (!list) return;
+  list.innerHTML = emailSendContacts.length
+    ? emailSendContacts.map((c, idx) => `
+        <label class="ui-choice">
+          <input type="checkbox" name="email_send_contacts" value="${escapeHtml(c.email)}">
+          <span class="ui-choice__copy"><strong>${escapeHtml(c.name || c.email)}</strong><small>${escapeHtml(c.email)}</small></span>
+          <button class="ui-btn ui-btn--danger ui-btn--sm" type="button" onclick="event.preventDefault();deleteEmailSendContact(${idx})">×</button>
+        </label>`).join('')
+    : '<span class="ui-muted ui-text-sm">هنوز مخاطبی ذخیره نشده است.</span>';
+}
+
+async function saveEmailSendContacts() {
+  const r = await apiFetch('/api/email/contacts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contacts: emailSendContacts }),
+  });
+  const d = await r.json();
+  if (d.status === 'ok') {
+    emailSendContacts = d.contacts || [];
+    renderEmailSendContacts();
+  } else {
+    throw new Error(d.error || 'خطا در ذخیره مخاطبین');
+  }
+}
+
+async function addEmailSendContact() {
+  const nameEl = document.getElementById('email-send-contact-name');
+  const emailEl = document.getElementById('email-send-contact-email');
+  const email = emailEl.value.trim();
+  if (!email) { showToast('ایمیل را وارد کنید', 'error'); return; }
+  try {
+    emailSendContacts.push({ name: nameEl.value.trim(), email });
+    await saveEmailSendContacts();
+    nameEl.value = '';
+    emailEl.value = '';
+    showToast('مخاطب ذخیره شد');
+  } catch (e) {
+    emailSendContacts.pop();
+    renderEmailSendContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+async function deleteEmailSendContact(idx) {
+  if (!(await showConfirm('این مخاطب حذف شود؟'))) return;
+  const removed = emailSendContacts.splice(idx, 1);
+  try {
+    await saveEmailSendContacts();
+  } catch (e) {
+    emailSendContacts.splice(idx, 0, ...removed);
+    renderEmailSendContacts();
+    showToast(e.message, 'error');
+  }
+}
+
+async function openEmailSendModal() {
+  const result = document.getElementById('email-result');
+  result.style.display = 'none';
+  await loadEmailSendContacts();
+  const sensorTick = document.getElementById('email-use-sensor-status');
+  if (sensorTick) sensorTick.checked = false;
+  document.getElementById('email-send-modal').style.display = 'flex';
+}
+
+function closeEmailSendModal() {
+  document.getElementById('email-send-modal').style.display = 'none';
+}
+
+async function fillEmailSensorStatus(checked) {
+  if (!checked) return;
+  const box = document.getElementById('email-message');
+  const result = document.getElementById('email-result');
+  try {
+    const d = await requestJson('/api/email/sensor-text');
+    box.value = d.text || '';
+    if (result) result.style.display = 'none';
+    showToast('متن با وضعیت فعلی سنسور پر شد');
+  } catch (e) {
+    document.getElementById('email-use-sensor-status').checked = false;
+    showToast('خطا در خواندن وضعیت سنسور: ' + e.message, 'error');
+  }
+}
+
+async function sendEmailMessages() {
+  const btn = document.getElementById('email-send-btn');
+  const message = document.getElementById('email-message').value.trim();
+  const emails = getChoiceValues('email-send-contact-list');
+  const rawExtra = document.getElementById('email-extra-emails').value || '';
+  const extraEmails = rawExtra.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
+  extraEmails.forEach(e => emails.push(e));
+  const result = document.getElementById('email-result');
+  result.style.display = 'none';
+  if (!emails.length) { showToast('حداقل یک گیرنده انتخاب کنید', 'error'); return; }
+  if (!message) { showToast('متن ایمیل را بنویسید', 'error'); return; }
+
+  setButtonLoading(btn, true, 'در حال ارسال...');
+  try {
+    const r = await apiFetch('/api/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails, text: message }),
+    });
+    const d = await r.json();
+    if (r.ok && d.status === 'ok') {
+      const failedRows = (d.results || []).filter(item => !item.ok)
+        .map(item => `<li>${escapeHtml(item.email)}: ${escapeHtml(item.message || 'خطا')}</li>`).join('');
+      result.className = 'ui-alert ' + (d.failed ? 'ui-alert--warn' : 'ui-alert--success');
+      result.innerHTML = `ایمیل به ${d.sent} گیرنده ارسال شد.`
+        + (d.failed ? `<br>ناموفق (${d.failed}):<ul style="margin:4px 0 0">${failedRows}</ul>` : '')
+        + (d.rejected && d.rejected.length ? `<br>ایمیل‌های نامعتبر: ${escapeHtml(d.rejected.join('، '))}` : '');
+      result.style.display = 'flex';
+      showToast(d.failed ? 'بعضی ایمیل‌ها ارسال نشد' : 'ایمیل ارسال شد', d.failed ? 'warning' : 'success');
+    } else {
+      result.className = 'ui-alert ui-alert--danger';
+      result.textContent = d.error || 'خطا در ارسال ایمیل';
+      result.style.display = 'flex';
+      showToast(d.error || 'خطا در ارسال ایمیل', 'error');
+    }
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+  finally { setButtonLoading(btn, false); }
+}
+
+// Update testSystemEmail to prefer the SMTP test field.
+const _origTestSystemEmail = testSystemEmail;
+async function testSystemEmail() {
+  const btn = document.getElementById('ss-mail-test-btn') || document.getElementById('ss-mail-test-to');
+  const result = document.getElementById('ss-mail-test-result') || document.getElementById('ss-mail-test-result');
+  const toEmail = (document.getElementById('ss-mail-test-to')?.value || document.getElementById('ss-mail-username')?.value || '').trim();
+  if (!toEmail) { showToast('ایمیل تست را وارد کنید', 'error'); return; }
+  try {
+    const r = await apiFetch('/api/system-settings/test-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to_email: toEmail }),
+    });
+    const d = await r.json();
+    const targetResult = document.getElementById('ss-mail-test-result');
+    if (targetResult) {
+      const ok = r.ok && d.status === 'ok';
+      targetResult.className = 'ui-alert ' + (ok ? 'ui-alert--success' : 'ui-alert--danger');
+      targetResult.textContent = ok ? (d.message || 'ایمیل تست ارسال شد.') : (d.error || 'خطا');
+      targetResult.style.display = 'flex';
+    }
+    if (d.status === 'ok') showToast(d.message);
+    else showToast(d.error || 'خطا', 'error');
+  } catch (e) { showToast('خطا: ' + e.message, 'error'); }
 }
 </script>
 {% endblock %}

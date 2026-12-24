@@ -241,5 +241,123 @@
     return { el, reset() { try { localStorage.removeItem(storageKey); } catch (_) { /* ignore */ } place(ids()); } };
   }
 
+
+  /* shared toast / confirm / prompt (no native dialogs) */
+  function showToast(message, type) {
+    let el = document.getElementById('toast');
+    if (!el) { el = h('div', { id: 'toast' }); document.body.appendChild(el); }
+    const clsMap = { success: 's', error: 'e', warning: 'w', warn: 'w', info: '' };
+    el.textContent = message;
+    el.className = 'show ' + (clsMap[type] || type || '');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = ''; }, 3000);
+  }
+  function showConfirm(message) {
+    return new Promise((resolve) => {
+      const overlay = h('div', { class: 'ui-modal-overlay', style: { display: 'flex' } });
+      const modal = h('div', { class: 'ui-modal', role: 'dialog', 'aria-modal': 'true' });
+      const body = h('div', { class: 'ui-modal__body' }, message);
+      const footer = h('div', { class: 'ui-modal__footer' });
+      const cancelBtn = h('button', { class: 'ui-btn ui-btn--ghost', type: 'button' }, 'انصراف');
+      const okBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button' }, 'تأیید');
+      footer.appendChild(cancelBtn); footer.appendChild(okBtn);
+      modal.appendChild(body); modal.appendChild(footer);
+      overlay.appendChild(modal);
+      document.body.appendChild(overlay);
+      const cleanup = (val) => { overlay.remove(); resolve(val); };
+      cancelBtn.addEventListener('click', () => cleanup(false));
+      okBtn.addEventListener('click', () => cleanup(true));
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(false); });
+    });
+  }
+  function showPrompt(message, defaultValue) {
+    return new Promise((resolve) => {
+      const overlay = h('div', { class: 'ui-modal-overlay', style: { display: 'flex' } });
+      const modal = h('div', { class: 'ui-modal', role: 'dialog', 'aria-modal': 'true' });
+      const body = h('div', { class: 'ui-modal__body' });
+      body.appendChild(document.createTextNode(message || ''));
+      const input = h('input', { class: 'ui-input', type: 'text' });
+      if (defaultValue != null) input.value = defaultValue;
+      body.appendChild(input);
+      const footer = h('div', { class: 'ui-modal__footer' });
+      const cancelBtn = h('button', { class: 'ui-btn ui-btn--ghost', type: 'button' }, 'انصراف');
+      const okBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button' }, 'تأیید');
+      footer.appendChild(cancelBtn); footer.appendChild(okBtn);
+      modal.appendChild(body); modal.appendChild(footer);
+      overlay.appendChild(modal);
+      document.body.appendChild(overlay);
+      input.focus();
+      const cleanup = (val) => { overlay.remove(); resolve(val); };
+      cancelBtn.addEventListener('click', () => cleanup(null));
+      okBtn.addEventListener('click', () => cleanup(input.value));
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(null); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') cleanup(input.value); if (e.key === 'Escape') cleanup(null); });
+    });
+  }
+  function showAlert(message, type) { showToast(message, type || 'info'); }
+  global.showToast = global.showToast || showToast;
+  global.showConfirm = showConfirm;
+  global.showPrompt = showPrompt;
+  global.showAlert = showAlert;
+
+
+  /* shared toast / confirm / prompt (no native dialogs) */
+  function showToast(message, type) {
+    let el = document.getElementById('toast');
+    if (!el) { el = h('div', { id: 'toast' }); document.body.appendChild(el); }
+    const clsMap = { success: 's', error: 'e', warning: 'w', warn: 'w', info: '' };
+    el.textContent = message;
+    el.className = 'show ' + (clsMap[type] || type || '');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = ''; }, 3000);
+  }
+  function showConfirm(message) {
+    return new Promise((resolve) => {
+      const overlay = h('div', { class: 'ui-modal-overlay', style: { display: 'flex' } });
+      const modal = h('div', { class: 'ui-modal', role: 'dialog', 'aria-modal': 'true' });
+      const body = h('div', { class: 'ui-modal__body' }, message);
+      const footer = h('div', { class: 'ui-modal__footer' });
+      const cancelBtn = h('button', { class: 'ui-btn ui-btn--ghost', type: 'button' }, 'انصراف');
+      const okBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button' }, 'تأیید');
+      footer.appendChild(cancelBtn); footer.appendChild(okBtn);
+      modal.appendChild(body); modal.appendChild(footer);
+      overlay.appendChild(modal);
+      document.body.appendChild(overlay);
+      const cleanup = (val) => { overlay.remove(); resolve(val); };
+      cancelBtn.addEventListener('click', () => cleanup(false));
+      okBtn.addEventListener('click', () => cleanup(true));
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(false); });
+    });
+  }
+  function showPrompt(message, defaultValue) {
+    return new Promise((resolve) => {
+      const overlay = h('div', { class: 'ui-modal-overlay', style: { display: 'flex' } });
+      const modal = h('div', { class: 'ui-modal', role: 'dialog', 'aria-modal': 'true' });
+      const body = h('div', { class: 'ui-modal__body' });
+      body.appendChild(document.createTextNode(message || ''));
+      const input = h('input', { class: 'ui-input', type: 'text' });
+      if (defaultValue != null) input.value = defaultValue;
+      body.appendChild(input);
+      const footer = h('div', { class: 'ui-modal__footer' });
+      const cancelBtn = h('button', { class: 'ui-btn ui-btn--ghost', type: 'button' }, 'انصراف');
+      const okBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button' }, 'تأیید');
+      footer.appendChild(cancelBtn); footer.appendChild(okBtn);
+      modal.appendChild(body); modal.appendChild(footer);
+      overlay.appendChild(modal);
+      document.body.appendChild(overlay);
+      input.focus();
+      const cleanup = (val) => { overlay.remove(); resolve(val); };
+      cancelBtn.addEventListener('click', () => cleanup(null));
+      okBtn.addEventListener('click', () => cleanup(input.value));
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(null); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') cleanup(input.value); if (e.key === 'Escape') cleanup(null); });
+    });
+  }
+  function showAlert(message, type) { showToast(message, type || 'info'); }
+  global.showToast = global.showToast || showToast;
+  global.showConfirm = showConfirm;
+  global.showPrompt = showPrompt;
+  global.showAlert = showAlert;
+
   global.UI = { h, svg, clear, fmt, tone, Chip, Panel, StatCard, KeyValue, DataTable, AlertsPanel, DualAxisChart, PanelGrid };
 })(window);

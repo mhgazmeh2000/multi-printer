@@ -152,7 +152,7 @@ function closeAddPanelModal() {
 
 async function submitAddPanel() {
   const title = document.getElementById("panel-new-title").value.trim();
-  if (!title) { alert("لطفاً عنوان پنل را مشخص کنید."); return; }
+  if (!title) { showToast("لطفاً عنوان پنل را مشخص کنید.", 'error'); return; }
   const querySpec = modalQb ? modalQb.getQuerySpec() : {};
   closeAddPanelModal();
   await builder.addPanel(selectedPanelType, title, {}, querySpec);

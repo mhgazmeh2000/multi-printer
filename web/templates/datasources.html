@@ -161,14 +161,14 @@ async function testDs(uid, btn) {
     const res = await apiFetch('/api/datasources/' + encodeURIComponent(uid) + '/test', { method: 'POST' });
     const data = await res.json();
     setDsError(res.ok && data.status === 'ok' ? '' : (data.message || data.error || 'خطا در تست اتصال'));
-    if (res.ok && data.status === 'ok') alert('✔ ' + data.message);
-    else alert('✘ ' + (data.message || data.error || 'خطا در تست اتصال'));
-  } catch (e) { alert('✘ ' + e.message); }
+    if (res.ok && data.status === 'ok') showToast('✔ ' + data.message, 'success');
+    else showToast('✘ ' + (data.message || data.error || 'خطا در تست اتصال'), 'error');
+  } catch (e) { showToast('✘ ' + e.message, 'error'); }
   finally { btn.textContent = originalText; btn.disabled = false; }
 }
 
 async function deleteDs(uid) {
-  if (!confirm('آیا از حذف این منبع داده اطمینان دارید؟')) return;
+  if (!(await showConfirm('آیا از حذف این منبع داده اطمینان دارید؟'))) return;
   try {
     const res = await apiFetch('/api/datasources/' + encodeURIComponent(uid), { method: 'DELETE' });
     if (!res.ok) throw new Error('حذف منبع داده ناموفق بود.');
@@ -255,7 +255,7 @@ function updateDsFormFields() {
 async function submitCreateDataSource() {
   const name = document.getElementById('ds-name-input').value.trim();
   const type = document.getElementById('ds-type-select').value;
-  if (!name) { alert('لطفاً نام منبع داده را مشخص فرمایید.'); return; }
+  if (!name) { showToast('لطفاً نام منبع داده را مشخص فرمایید.', 'error'); return; }
 
   const val = (id) => document.getElementById(id)?.value ?? '';
   const config = {};

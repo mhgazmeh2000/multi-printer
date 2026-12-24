@@ -474,12 +474,12 @@
         this.pushHistory();
         this.debouncedSave();
       } catch (e) {
-        alert(e.message);
+        if (typeof showToast === "function") showToast(e.message, "error"); else console.error(e.message);
       }
     }
 
     async deletePanel(panelUid) {
-      if (!confirm("آیا از حذف این پنل اطمینان دارید؟")) return;
+      if (!(await showConfirm("آیا از حذف این پنل اطمینان دارید؟"))) return;
       try {
         const res = await fetch(`/api/dashboards/${this.uid}/panels/${panelUid}`, {
           method: "DELETE",
@@ -494,7 +494,7 @@
         this.pushHistory();
         this.debouncedSave();
       } catch (e) {
-        alert(e.message);
+        if (typeof showToast === "function") showToast(e.message, "error"); else console.error(e.message);
       }
     }
 

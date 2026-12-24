@@ -250,7 +250,7 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
                 sms.record_history([{
                     "to": email, "text": subject, "at": sms.now_utc(), "ok": bool(email_sent),
                     "status": "ارسال شد" if email_sent else "ارسال انجام نشد", "rec_id": None,
-                    "channel": "email",
+                    "channel": "email", "delivery_status": "—",
                 }])
             except Exception:
                 pass
@@ -275,12 +275,13 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
             for index, phone in enumerate(sms_numbers):
                 if index:
                     time.sleep(sms.SEND_DELAY_SECONDS)
-                result = sms.send_sms(phone, sms_text)
+                result = sms.send_sms(phone, sms_text, is_flash=True)
                 ok = bool(result.get("ok"))
                 sms.record_history([{
                     "to": result.get("phone") or phone, "text": sms_text, "at": sms.now_utc(), "ok": ok,
                     "status": result.get("message") or "", "rec_id": result.get("rec_id"),
-                    "channel": "sms",
+                    "channel": "sms", "delivery_code": None,
+                    "delivery_status": ("در انتظار" if ok else (result.get("message") or "ناموفق")),
                 }])
                 if ok:
                     sms_sent = True

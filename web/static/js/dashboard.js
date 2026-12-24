@@ -4380,7 +4380,7 @@ async function renameGroupPrompt(gid) {
   if (!canAdmin()) { toast('دسترسی ندارید', 'e'); return; }
   const def = groupDefById(gid);
   if (!def) return;
-  const newName = prompt('نام جدید گروه:', def.name);
+  const newName = await showPrompt('نام جدید گروه:', def.name);
   if (!newName || !newName.trim() || newName.trim() === def.name) return;
   try {
     const r = await apiFetch(`${API}/api/groups/${encodeURIComponent(gid)}/rename`, {

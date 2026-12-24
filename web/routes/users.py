@@ -681,6 +681,26 @@ def api_sms_history_delete(index=None):
     return jsonify({"status": "deleted", "deleted": deleted})
 
 
+@bp.route("/api/sms/history/refresh-delivery", methods=["POST"])
+@users_access_required
+def api_sms_history_refresh_delivery():
+    """Refresh delivery status for SMS history entries (GetDeliveries2)."""
+    from core.sms import refresh_delivery_status
+
+    data = request.get_json(silent=True) or {}
+    all_flag = data.get("all") in (True, "true", "1", "all", "yes")
+    pending_only = data.get("pending_only", True)
+    if pending_only in (False, "false", "0", "no"):
+        pending_only = False
+    to = data.get("to") or data.get("phone") or data.get("recipient")
+    at = data.get("at") or data.get("timestamp")
+    rec_id = data.get("rec_id")
+    updated = refresh_delivery_status(to=to, at=at, rec_id=rec_id,
+                                     all=all_flag, pending_only=pending_only)
+    return jsonify({"status": "ok", "updated": len(updated),
+                    "items": updated})
+
+
 def _load_sms_contacts(cfg=None):
     """Return the saved SMS contacts as a list of {name, phone}."""
     if cfg is None:
@@ -803,6 +823,89 @@ def api_email_contacts_set():
     return jsonify({"status": "ok", "contacts": cleaned})
 
 
+@bp.route("/api/email/sensor-text", methods=["GET"])
+@users_access_required
+def api_email_sensor_text():
+    """Return the current sensor status as e-mail text, for the test tick."""
+    from core.sensor_status import build_status_text
+
+    try:
+        text = build_status_text()
+    except ValueError:
+        return jsonify({"error": "خوانشی از سنسور در دیتابیس نیست"}), 404
+    except Exception as exc:
+        log.exception("Failed to build sensor status text: %s", exc)
+        return jsonify({"error": "خطا در خواندن وضعیت سنسور"}), 500
+    return jsonify({"status": "ok", "text": text})
+
+
+@bp.route("/api/email/send", methods=["POST"])
+@users_access_required
+def api_email_send():
+    """Send an e-mail to every posted address and report one result per address."""
+    import time
+    from core import email as email_mod
+
+    data = request.get_json(silent=True) or {}
+    # Accept several field aliases (text/body/message, emails/recipients/to/numbers).
+    text = str(data.get("text") or data.get("body") or data.get("message") or "").strip()
+    subject = str(data.get("subject") or data.get("title") or "پیام سیستم مانیتورینگ پرینتر").strip()
+    raw_emails = (data.get("emails") or data.get("recipients") or data.get("to")
+                  or data.get("numbers") or data.get("addresses") or [])
+    if not text:
+        return jsonify({"error": "متن ایمیل الزامی است"}), 400
+    if len(text) > 5000:
+        return jsonify({"error": "متن ایمیل حداکثر ۵۰۰۰ کاراکتر است"}), 400
+    if not settings.MAIL_SERVER or not settings.MAIL_USERNAME:
+        return jsonify({"error": "ابتدا تنظیمات SMTP را در تنظیمات سیستم کامل کنید"}), 400
+    if not isinstance(raw_emails, list):
+        return jsonify({"error": "emails باید آرایه باشد"}), 400
+
+    emails = []
+    rejected = []
+    for item in raw_emails:
+        raw = str(item).strip() if not isinstance(item, dict) else str(item.get("email") or item.get("to") or "").strip()
+        email = email_mod.normalize_email(raw)
+        if not email:
+            rejected.append(str(item))
+        elif email not in emails:
+            emails.append(email)
+    if not emails:
+        return jsonify({"error": "هیچ آدرس ایمیل معتبری انتخاب نشده است"}), 400
+    if len(emails) > email_mod.MAX_RECIPIENTS:
+        return jsonify({"error": f"حداکثر {MAX_RECIPIENTS} گیرنده در هر ارسال مجاز است"}), 400
+
+    results = []
+    history = []
+    sent = 0
+    for index, email in enumerate(emails):
+        if index:
+            time.sleep(0.5)
+        ok = bool(email_mod.send_email(subject, email, text))
+        if ok:
+            sent += 1
+        results.append({
+            "email": email,
+            "ok": ok,
+            "message": "ارسال شد" if ok else "ارسال نشد",
+        })
+        history.append({
+            "to": email, "text": text, "at": now_utc(), "ok": ok,
+            "status": "ارسال شد" if ok else "ارسال نشد", "channel": "email",
+            "delivery_status": "—",
+        })
+    from core.sms import record_history
+    record_history(history)
+
+    return jsonify({
+        "status": "ok" if sent else "error",
+        "sent": sent,
+        "failed": len(emails) - sent,
+        "results": results,
+        "rejected": rejected,
+    })
+
+
 @bp.route("/api/sms/send", methods=["POST"])
 @users_access_required
 def api_sms_send():
@@ -813,6 +916,7 @@ def api_sms_send():
     data = request.get_json(silent=True) or {}
     text = str(data.get("text") or "").strip()
     raw_numbers = data.get("numbers") or []
+    is_flash = bool(data.get("is_flash") or data.get("flash") or data.get("isFlash"))
     if not text:
         return jsonify({"error": "متن پیامک الزامی است"}), 400
     if len(text) > 500:
@@ -841,7 +945,7 @@ def api_sms_send():
     for index, phone in enumerate(numbers):
         if index:
             time.sleep(SEND_DELAY_SECONDS)
-        result = send_sms(phone, text)
+        result = send_sms(phone, text, is_flash=is_flash)
         ok = bool(result.get("ok"))
         if ok:
             sent += 1
@@ -854,6 +958,7 @@ def api_sms_send():
         history.append({
             "to": phone, "text": text, "at": now_utc(), "ok": ok,
             "status": result.get("message") or "", "rec_id": result.get("rec_id"),
+            "delivery_code": None, "delivery_status": ("در انتظار" if ok else (result.get("message") or "ناموفق")),
         })
     record_history(history)
 
