@@ -186,10 +186,20 @@ def login_redirect_url() -> str:
     return url_for("auth.login", next=target) if target else url_for("auth.login")
 
 
-def has_role(user, *roles):
-    """Return True when the user has one of the given roles."""
+DIGEST_ABSENCE_HOURS = 12
 
-    return bool(user and getattr(user, "role", None) in roles)
+
+def _should_show_digest(last_seen_at) -> bool:
+    """Return True when the user was effectively absent long enough to show the digest."""
+
+    if not last_seen_at:
+        return False
+    try:
+        from core.time_utils import as_utc_datetime
+        delta = datetime.now(timezone.utc) - as_utc_datetime(last_seen_at)
+    except Exception:
+        return False
+    return delta >= timedelta(hours=DIGEST_ABSENCE_HOURS)
 
 
 def _clean_list(value, *, lower: bool = True):
@@ -402,6 +412,7 @@ def login():
             password = request.form.get("password") or ""
             user = User.find_by_identifier(identifier)
             if user and user.is_active and user.verify_password(password):
+                previous_seen = getattr(user, "last_seen_at", None)
                 login_user(user, remember=bool(request.form.get("remember")))
                 user.touch_login()
                 log_security_event(
@@ -410,6 +421,10 @@ def login():
                     success=True, **ctx,
                 )
                 flash("با موفقیت وارد شدید", "success")
+                show_digest = _should_show_digest(previous_seen)
+                user.touch_activity()
+                if show_digest:
+                    return redirect(url_for("digest.digest_page"))
                 return redirect(_next_url())
             # Failed attempt
             log_security_event(
@@ -709,6 +724,7 @@ def google_callback():
         user.set_google_id(google_id)
 
     if user:
+        previous_seen = getattr(user, "last_seen_at", None)
         login_user(user)
         user.touch_login()
         log_security_event(
@@ -720,6 +736,10 @@ def google_callback():
             flash("با حساب گوگل وارد شدید", "success")
         else:
             flash("حساب شما با گوگل وارد شد اما هنوز در انتظار تأیید ادمین است", "warning")
+        show_digest = _should_show_digest(previous_seen)
+        user.touch_activity()
+        if show_digest:
+            return redirect(url_for("digest.digest_page"))
         return redirect(_next_url())
 
     flash("ورود گوگلی انجام نشد", "error")

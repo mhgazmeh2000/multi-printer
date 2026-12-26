@@ -384,7 +384,9 @@ def init_db():
             updated_at TEXT NOT NULL,
             last_login_at TEXT,
             allowed_offices TEXT NOT NULL DEFAULT '[]',
-            allowed_modules TEXT NOT NULL DEFAULT '[]'
+            allowed_modules TEXT NOT NULL DEFAULT '[]',
+            last_seen_at TEXT,
+            last_digest_at TEXT
         )
     ''')
     for column_sql in (
@@ -410,6 +412,8 @@ def init_db():
         "ALTER TABLE users ADD COLUMN sensor_alert_cooldown_minutes INTEGER DEFAULT 30",
         "ALTER TABLE users ADD COLUMN sensor_alert_start_hour INTEGER DEFAULT 0",
         "ALTER TABLE users ADD COLUMN sensor_alert_end_hour INTEGER DEFAULT 24",
+        "ALTER TABLE users ADD COLUMN last_seen_at TEXT",
+        "ALTER TABLE users ADD COLUMN last_digest_at TEXT",
     ):
         try:
             conn.execute(column_sql)
@@ -476,6 +480,8 @@ def _user_row_to_dict(row) -> Optional[dict]:
         "sensor_alert_cooldown_minutes": row[21] if len(row) > 21 else 30,
         "sensor_alert_start_hour": row[22] if len(row) > 22 else 0,
         "sensor_alert_end_hour": row[23] if len(row) > 23 else 24,
+        "last_seen_at": row[24] if len(row) > 24 else None,
+        "last_digest_at": row[25] if len(row) > 25 else None,
     }
 
 
@@ -498,7 +504,8 @@ _USER_SELECT_COLS = '''
     updated_at, last_login_at, allowed_offices, allowed_modules,
     sensor_alert_enabled, sensor_temp_warning, sensor_temp_critical,
     sensor_hum_warning_high, sensor_hum_critical_high, sensor_hum_warning_low,
-    sensor_alert_cooldown_minutes, sensor_alert_start_hour, sensor_alert_end_hour
+    sensor_alert_cooldown_minutes, sensor_alert_start_hour, sensor_alert_end_hour,
+    last_seen_at, last_digest_at
 '''
 
 
@@ -625,6 +632,28 @@ def touch_user_login(user_id: int) -> None:
         'UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?',
         (now, now, user_id),
         f"login timestamp for user {user_id}",
+    )
+
+
+def touch_user_activity(user_id: int) -> None:
+    """Record the current time as the user's last effective activity (last_seen_at)."""
+
+    now = utc_now_iso()
+    _execute_user_update(
+        'UPDATE users SET last_seen_at = ?, updated_at = ? WHERE id = ?',
+        (now, now, user_id),
+        f"activity timestamp for user {user_id}",
+    )
+
+
+def update_user_last_digest(user_id: int) -> bool:
+    """Record that the user acknowledged the status digest."""
+
+    now = utc_now_iso()
+    return _execute_user_update(
+        'UPDATE users SET last_digest_at = ?, updated_at = ? WHERE id = ?',
+        (now, now, user_id),
+        f"last digest timestamp for user {user_id}",
     )
 
 

@@ -54,6 +54,8 @@ class User(UserMixin):
         self.created_at = kwargs.get("created_at")
         self.updated_at = kwargs.get("updated_at")
         self.last_login_at = kwargs.get("last_login_at")
+        self.last_seen_at = kwargs.get("last_seen_at")
+        self.last_digest_at = kwargs.get("last_digest_at")
         self.allowed_offices = kwargs.get("allowed_offices", []) or []
         self.allowed_modules = kwargs.get("allowed_modules", []) or []
         self.sensor_alert_enabled = bool(kwargs.get("sensor_alert_enabled", False))
@@ -257,6 +259,22 @@ class User(UserMixin):
         """Record the current time as this user's last login."""
 
         touch_user_login(int(self.id))
+
+    def touch_activity(self):
+        """Record the current time as this user's last effective activity."""
+
+        from core.database import touch_user_activity
+        touch_user_activity(int(self.id))
+        self.last_seen_at = __import__("core.time_utils", fromlist=["utc_now_iso"]).utc_now_iso()
+
+    def acknowledge_digest(self):
+        """Record that this user acknowledged the status digest."""
+
+        from core.database import update_user_last_digest
+        ok = update_user_last_digest(int(self.id))
+        if ok:
+            self.last_digest_at = __import__("core.time_utils", fromlist=["utc_now_iso"]).utc_now_iso()
+        return ok
 
     def set_reset_token(self, token_hash: str, expires_at: str) -> bool:
         """Store a hashed password-reset token and its expiry time."""

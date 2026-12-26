@@ -41,6 +41,7 @@ from web.routes.contact import bp as bp_contact
 from web.routes.alerts_bp import bp as bp_alerts
 from web.routes.datasources_bp import bp as bp_datasources
 from web.routes.onboarding_bp import bp as bp_onboarding
+from web.routes.digest_bp import bp as bp_digest
 from web.routes.plugins_bp import bp as bp_plugins
 from web.routes.query_bp import bp as bp_query
 from core.plugins.loader import plugin_manager
@@ -97,6 +98,7 @@ def create_app() -> Flask:
         bp_scan, bp_discover, bp_stats, bp_validation, bp_system, bp_users,
         bp_security_audit, bp_import_db, bp_yield_status, bp_groups, bp_metrics, bp_contact,
         bp_alerts, bp_datasources, bp_onboarding, bp_plugins, bp_query,
+        bp_digest,
     ):
         app.register_blueprint(blueprint)
 
@@ -211,6 +213,12 @@ def create_app() -> Flask:
             "onboarding.api_onboarding_status",
             "onboarding.api_onboarding_complete",
             "onboarding.api_onboarding_reset",
+            "digest.digest_page",
+            "digest.api_digest",
+            "digest.api_digest_acknowledge",
+            "digest.api_notifications",
+            "digest.api_notification_read",
+            "digest.api_notifications_mark_all_read",
             "alerts_engine.api_active_alerts",
             "alerts_engine.api_alert_summary",
             "alerts_engine.api_alert_detail",

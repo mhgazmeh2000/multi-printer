@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}گزارش وضعیت سیستم{% endblock %}
+
+{% block content %}
+<div class="ui-container" style="max-width:1100px;margin:24px auto;padding:0 16px">
+  <div class="ui-panel" style="margin-bottom:16px">
+    <div class="ui-panel__header">
+      <h2 class="ui-panel__title">📋 گزارش وضعیت از آخرین حضور</h2>
+      <a class="ui-btn ui-btn--ghost" href="{{ url_for('dashboard.index') }}">ورود به داشبورد</a>
+    </div>
+    <div class="ui-panel__body">
+      <p class="ui-muted">خلاصه وضعیت سیستم از آخرین فعالیت مؤثر شما تا اکنون.</p>
+      <div class="ui-row" style="gap:8px;flex-wrap:wrap">
+        <label class="ui-label" style="margin:0">بازه:</label>
+        <select id="digest-range" class="ui-select" style="width:auto">
+          <option value="since">از آخرین حضور تا اکنون</option>
+          <option value="1">۱ ساعت اخیر</option>
+          <option value="6">۶ ساعت اخیر</option>
+          <option value="12">۱۲ ساعت اخیر</option>
+          <option value="24">۲۴ ساعت اخیر</option>
+          <option value="168">۷ روز اخیر</option>
+        </select>
+        <button class="ui-btn ui-btn--primary" onclick="loadDigest()">به‌روزرسانی</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ui-grid" id="digest-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px"></div>
+
+  <div class="ui-panel" style="margin-bottom:16px">
+    <div class="ui-panel__header"><h3 class="ui-panel__title">⚠️ رویدادهای مهم</h3></div>
+    <div class="ui-panel__body" id="important-events"><div class="ui-empty">در حال بارگذاری…</div></div>
+  </div>
+
+  <div class="ui-panel" style="margin-bottom:16px">
+    <div class="ui-panel__header"><h3 class="ui-panel__title">✅ رویدادهای حل‌شده / مثبت</h3></div>
+    <div class="ui-panel__body" id="resolved-events"><div class="ui-empty">در حال بارگذاری…</div></div>
+  </div>
+
+  <div style="text-align:center;margin:24px 0">
+    <button class="ui-btn ui-btn--success" onclick="acknowledgeDigest()">متوجه شدم — ورود به داشبورد</button>
+  </div>
+</div>
+
+<script>
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmtTime(t){try{return new Date(t).toLocaleString('fa-IR');}catch(e){return t||'';}}
+function rangeParams(){
+  const v=document.getElementById('digest-range').value;
+  if(v==='since') return '';
+  const h=parseInt(v,10);
+  const end=new Date();
+  const start=new Date(end.getTime()-h*3600000);
+  return '?start='+encodeURIComponent(start.toISOString())+'&end='+encodeURIComponent(end.toISOString());
+}
+async function loadDigest(){
+  const r=await fetch('/api/digest'+rangeParams(),{credentials:'same-origin'});
+  const d=await r.json();
+  const s=d.summary||{};
+  const cards=[
+    ['پرینترهای آنلاین', s.printers_online||0, 'g'],
+    ['پرینترهای آفلاین', s.printers_offline||0, 'r'],
+    ['هشدارهای فعال', s.active_alerts||0, 'y'],
+    ['رویدادها در بازه', s.events_count||0, 'c'],
+  ];
+  document.getElementById('digest-cards').innerHTML=cards.map(c=>`<div class="ui-kpi"><div class="ui-kpi__label">${esc(c[0])}</div><div class="ui-kpi__value ${c[2]}">${c[1]}</div></div>`).join('');
+  const imp=d.important_events||[];
+  document.getElementById('important-events').innerHTML = imp.length? imp.map(e=>`<div class="ui-row" style="padding:8px 0;border-bottom:1px solid var(--ui-line)"><div><div class="ui-text-sm"><b>${esc(e.title)}</b></div><div class="ui-text-xs ui-muted">${esc(e.type)} · ${fmtTime(e.timestamp)}</div></div><span class="ui-badge">${esc(e.status)}</span></div>`).join('') : '<div class="ui-empty">هیچ رویداد بحرانی جدیدی یافت نشد</div>';
+  const res=d.resolved_events||[];
+  document.getElementById('resolved-events').innerHTML = res.length? res.map(e=>`<div class="ui-row" style="padding:8px 0;border-bottom:1px solid var(--ui-line)"><div><div class="ui-text-sm">${esc(e.title)}</div><div class="ui-text-xs ui-muted">${esc(e.type)} · ${fmtTime(e.timestamp)}</div></div><span class="ui-badge">${esc(e.status)}</span></div>`).join('') : '<div class="ui-empty">رویداد حل‌شده‌ای در بازه نیست</div>';
+}
+async function acknowledgeDigest(){
+  await fetch('/api/digest/acknowledge',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':window.CSRF_TOKEN||''}});
+  window.location.href='{{ url_for("dashboard.index") }}';
+}
+loadDigest();
+</script>
+{% endblock %}
