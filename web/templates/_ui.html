@@ -120,6 +120,40 @@
 </div>
 {%- endmacro %}
 
+{# ── Tabs: tab bar + panels (behaviour: initTabs in components.js) ──
+   tabs: list of { key, panel_id, label, icon, tone, active }
+   Use tab_panel_start/tab_panel_end around each panel body.                  #}
+{% macro tab_list(tabs, label='') -%}
+<div class="ui-tabs__list" role="tablist"{% if label %} aria-label="{{ label }}"{% endif %}>
+  {%- for t in tabs %}
+  <button type="button" class="ui-tabs__tab{% if t.tone %} ui-tabs__tab--{{ t.tone }}{% endif %}{% if t.active %} is-active{% endif %}" role="tab" id="tab-{{ t.key }}" data-tab="{{ t.key }}" aria-controls="{{ t.panel_id }}" aria-selected="{{ 'true' if t.active else 'false' }}" tabindex="{{ '0' if t.active else '-1' }}">
+    {%- if t.icon %}<span class="ui-tabs__icon" aria-hidden="true">{{ t.icon }}</span>{% endif -%}
+    <span class="ui-tabs__label">{{ t.label }}</span>
+  </button>
+  {%- endfor %}
+</div>
+{%- endmacro %}
+
+{% macro tab_panel_start(key, panel_id, title='', hint='', icon='', active=False) -%}
+<section class="ui-tabs__panel{% if active %} is-active{% endif %}" role="tabpanel" id="{{ panel_id }}" data-tab-panel="{{ key }}" aria-labelledby="tab-{{ key }}"{% if not active %} hidden{% endif %}>
+  {% if title %}
+  <header class="ui-tabs__panel-head">
+    <h3 class="ui-tabs__panel-title">{% if icon %}<span aria-hidden="true">{{ icon }}</span>{% endif %}{{ title }}</h3>
+    {% if hint %}<p class="ui-tabs__panel-hint">{{ hint }}</p>{% endif %}
+  </header>
+  {% endif %}
+  <div class="ui-tabs__panel-body">
+{%- endmacro %}
+
+{% macro tab_panel_end() -%}
+  </div>
+  {% set actions = caller() if caller is defined else '' %}
+  {% if actions and actions|trim %}
+  <footer class="ui-tabs__panel-foot">{{ actions }}</footer>
+  {% endif %}
+</section>
+{%- endmacro %}
+
 {# ── KPI tile (static metric rendered by the server) ──────────────── #}
 {% macro kpi(label, value_id='', note='', tone='', icon='', value='—') -%}
 <article class="ui-panel ui-kpi{% if tone %} ui-kpi--{{ tone }}{% endif %}">

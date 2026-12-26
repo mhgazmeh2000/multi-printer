@@ -215,6 +215,27 @@
     </div>`;
   }
 
+  // Server-side sort state (shared TableSort contract); default matches the API.
+  let secSortState = { key: 'timestamp', order: 'desc' };
+
+  function _secSort(key) {
+    secSortState = (window.TableSort && typeof TableSort.toggle === 'function')
+      ? TableSort.toggle(secSortState, key)
+      : { key, order: (secSortState.key === key && secSortState.order === 'desc') ? 'asc' : 'desc' };
+    if (_pgState['events-tbody']) _pgState['events-tbody'].page = 1;
+    loadEvents();
+  }
+
+  function _secSortTh(key, label) {
+    const onclick = `_secSort('${key}')`;
+    if (window.TableSort && typeof TableSort.headerHtml === 'function') {
+      return TableSort.headerHtml(key, label, secSortState, { onclick });
+    }
+    const active = secSortState.key === key;
+    const cls = 'ui-sortable' + (active ? (secSortState.order === 'asc' ? ' is-sort-asc' : ' is-sort-desc') : '');
+    return `<th class="${cls}" data-sort="${key}" aria-sort="${active ? (secSortState.order === 'asc' ? 'ascending' : 'descending') : 'none'}" tabindex="0" onclick="${onclick}">${label}</th>`;
+  }
+
   function _secRender(containerId, counterId) {
     const st = _pgState[containerId];
     const el = document.getElementById(containerId);
@@ -235,7 +256,7 @@
     const slice = filtered.slice((st.page - 1) * SEC_PAGE_SIZE, st.page * SEC_PAGE_SIZE);
     const rows = slice.map(_secBuildRow).join('');
     const tableHTML = `<table class="ui-table"><thead><tr>
-      <th>زمان</th><th>نوع رویداد</th><th>شدت</th><th>وضعیت</th><th>کاربر</th><th>IP</th><th>Endpoint</th><th>جزئیات</th>
+      ${_secSortTh('timestamp', 'زمان')}${_secSortTh('event_type', 'نوع رویداد')}${_secSortTh('severity', 'شدت')}${_secSortTh('success', 'وضعیت')}${_secSortTh('user_identifier', 'کاربر')}${_secSortTh('ip_address', 'IP')}${_secSortTh('endpoint', 'Endpoint')}<th>جزئیات</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
     const pgHTML = _secBuildPagination(containerId, filtered.length, st.page, SEC_PAGE_SIZE);
 
@@ -293,6 +314,10 @@
     if (severity) params.set('severity', severity);
     if (userId) params.set('user_id', userId);
     if (limit) params.set('limit', limit);
+    if (secSortState.key) {
+      params.set('sort_by', secSortState.key);
+      params.set('sort_order', secSortState.order);
+    }
 
     try {
       const data = await fetchJson(`/api/security/events?${params.toString()}`);

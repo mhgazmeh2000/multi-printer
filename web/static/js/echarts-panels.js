@@ -160,24 +160,50 @@
     },
 
     // ─── 2. Table Panel ───────────────────────────────────────────────────────
+    // Sortable headers use the shared TableSort contract. Query-backed visual
+    // panels pass config.onSort(field, order), so sorting runs in the backend
+    // query (SQL ORDER BY) and the panel re-renders with the returned rows.
     table: {
       render(container, data, config = {}) {
         container.innerHTML = "";
         container.style.cssText =
           "height:100%; width:100%; overflow:auto; padding:8px; box-sizing:border-box; font-size:12px;";
 
-        const rows = Array.isArray(data) ? data : data?.rows || [];
+        const rawRows = Array.isArray(data) ? data : data?.rows || [];
         const columns = config.columns && config.columns.length > 0
           ? config.columns
-          : Object.keys(rows[0] || {}).map((k) => ({ field: k, title: k, type: "text" }));
+          : Object.keys(rawRows[0] || {}).map((k) => ({ field: k, title: k, type: "text" }));
 
-        if (rows.length === 0) {
+        if (rawRows.length === 0) {
           container.innerHTML =
             '<div style="display:flex; height:100%; align-items:center; justify-content:center; color:var(--text3);">داده‌ای برای نمایش جدول وجود ندارد</div>';
           return;
         }
 
+        const TS = global.TableSort;
+        const serverSort = typeof config.onSort === "function";
+        let state = config.sortState || { key: null, order: null };
+        let rows = rawRows.slice();
+
+        // Local fallback only for sample/static data without a backend callback.
+        if (!serverSort && state.key) {
+          const col = columns.find((c) => c.field === state.key);
+          const dir = state.order === "asc" ? 1 : -1;
+          rows.sort((a, b) => {
+            const av = a[state.key];
+            const bv = b[state.key];
+            let cmp;
+            if (col && col.type === "number") {
+              cmp = (Number(av) || 0) - (Number(bv) || 0);
+            } else {
+              cmp = String(av ?? "").localeCompare(String(bv ?? ""), "fa");
+            }
+            return cmp * dir;
+          });
+        }
+
         const table = document.createElement("table");
+        table.className = "ui-table";
         table.style.cssText = "width:100%; border-collapse:collapse; direction:rtl; text-align:right;";
 
         const thead = document.createElement("thead");
@@ -186,11 +212,36 @@
           const th = document.createElement("th");
           th.style.cssText =
             "padding:8px 10px; border-bottom:1px solid var(--border); color:var(--text2); font-weight:600; white-space:nowrap; background:var(--bg2); position:sticky; top:0;";
-          th.textContent = col.title;
+          if (TS && TS.headerHtml) {
+            th.className = "ui-sortable" + (state.key === col.field
+              ? (state.order === "asc" ? " is-sort-asc" : " is-sort-desc") : "");
+            th.setAttribute("data-sort", col.field);
+            th.setAttribute("aria-sort", state.key === col.field
+              ? (state.order === "asc" ? "ascending" : "descending") : "none");
+            th.setAttribute("tabindex", "0");
+            th.addEventListener("click", () => activateSort(col.field));
+            th.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateSort(col.field); }
+            });
+          }
+          th.appendChild(document.createTextNode(col.title));
           headTr.appendChild(th);
         });
         thead.appendChild(headTr);
         table.appendChild(thead);
+
+        function activateSort(field) {
+          const next = (TS && TS.toggle)
+            ? TS.toggle(state, field)
+            : { key: field, order: (state.key === field && state.order === "desc") ? "asc" : "desc" };
+          state = next;
+          if (serverSort) {
+            config.onSort(field, next.order);
+            return;
+          }
+          const sortState = { key: next.key, order: next.order };
+          global.PrintGuardPanels.table.render(container, rawRows, { ...config, sortState });
+        }
 
         const tbody = document.createElement("tbody");
         rows.slice(0, config.page_size || 25).forEach((row) => {
@@ -465,6 +516,27 @@
 
         let rawAlerts = Array.isArray(data) ? data : data?.alerts || [];
         let activeFilter = config.default_filter || "all";
+        // Server-side alert sort (shared TableSort contract); the API sorts via
+        // /api/alerts/active?sort_by=...&sort_order=...
+        let alertSort = config.sortState || { key: "timestamp", order: "desc" };
+        const sortQuery = () => `sort_by=${encodeURIComponent(alertSort.key)}&sort_order=${encodeURIComponent(alertSort.order)}`;
+        const loadSorted = async () => {
+          try {
+            const res = await fetch(`/api/alerts/active?limit=200&${sortQuery()}`, { cache: "no-store" });
+            if (res.ok) {
+              const j = await res.json();
+              if (j.alerts) rawAlerts = j.alerts;
+            }
+          } catch (e) { /* keep previous data */ }
+          renderDOM();
+        };
+        const toggleAlertSort = (key) => {
+          const TS = global.TableSort;
+          alertSort = (TS && TS.toggle)
+            ? TS.toggle(alertSort, key)
+            : { key, order: (alertSort.key === key && alertSort.order === "desc") ? "asc" : "desc" };
+          loadSorted();
+        };
 
         const renderDOM = () => {
           container.innerHTML = "";
@@ -475,7 +547,7 @@
           if (config.show_filters !== false) {
             const filterBar = document.createElement("div");
             filterBar.style.cssText =
-              "display:flex; gap:6px; margin-bottom:8px; border-bottom:1px solid var(--border); padding-bottom:6px;";
+              "display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; border-bottom:1px solid var(--border); padding-bottom:6px;";
 
             const filters = [
               { id: "all", label: "همه" },
@@ -496,6 +568,35 @@
               };
               filterBar.appendChild(fBtn);
             });
+
+            const sortWrap = document.createElement("span");
+            sortWrap.style.cssText = "margin-inline-start:auto; display:inline-flex; gap:4px; align-items:center;";
+            const sortSel = document.createElement("select");
+            sortSel.style.cssText = "background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:4px; font-size:11px; padding:2px 4px;";
+            [
+              ["timestamp", "زمان"], ["severity", "شدت"], ["printer_name", "پرینتر"],
+              ["title", "عنوان"], ["code", "کد"],
+            ].forEach(([val, label]) => {
+              const opt = document.createElement("option");
+              opt.value = val;
+              opt.textContent = label;
+              opt.selected = alertSort.key === val;
+              sortSel.appendChild(opt);
+            });
+            sortSel.setAttribute("aria-label", "مرتب‌سازی هشدارها");
+            sortSel.onchange = () => {
+              alertSort = { key: sortSel.value, order: alertSort.order };
+              loadSorted();
+            };
+            const ordBtn = document.createElement("button");
+            ordBtn.type = "button";
+            ordBtn.style.cssText = "background:transparent; color:var(--cyan); border:1px solid var(--border); border-radius:4px; padding:2px 6px; font-size:11px; cursor:pointer;";
+            ordBtn.textContent = alertSort.order === "asc" ? "↑ صعودی" : "↓ نزولی";
+            ordBtn.title = "تغییر ترتیب مرتب‌سازی";
+            ordBtn.onclick = () => toggleAlertSort(alertSort.key);
+            sortWrap.appendChild(sortSel);
+            sortWrap.appendChild(ordBtn);
+            filterBar.appendChild(sortWrap);
             container.appendChild(filterBar);
           }
 
@@ -610,7 +711,7 @@
           const pollMs = (config.poll_interval_s || 30) * 1000;
           container._alertPollTimer = setInterval(async () => {
             try {
-              const res = await fetch("/api/alerts/active");
+              const res = await fetch(`/api/alerts/active?limit=200&${sortQuery()}`, { cache: "no-store" });
               if (res.ok) {
                 const j = await res.json();
                 if (j.alerts) {

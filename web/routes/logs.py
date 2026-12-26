@@ -25,9 +25,11 @@ def api_printer_log(ip):
     """Return the log rows of one printer."""
 
     limit = request.args.get('limit', default=500, type=int)
+    sort_by = request.args.get('sort_by') or request.args.get('sort')
+    sort_order = request.args.get('sort_order') or request.args.get('order')
     if not user_can_access_office(current_user, ip):
         return jsonify({"error": "forbidden"}), 403
-    logs = get_log(ip, limit)
+    logs = get_log(ip, limit, sort_by=sort_by, sort_order=sort_order)
     return jsonify({"ip": ip, "events": logs})
 
 
@@ -39,14 +41,19 @@ def api_all_logs():
     end = request.args.get('end')
     limit = request.args.get('limit', default=1000, type=int)
     ip = request.args.get('ip')
+    sort_by = request.args.get('sort_by') or request.args.get('sort')
+    sort_order = request.args.get('sort_order') or request.args.get('order')
     allowed_offices = user_allowed_offices(current_user)
     allowed_ips = allowed_printer_ips(current_user)
     if allowed_offices and getattr(current_user, "role", None) != "admin":
         if ip and ip not in allowed_ips:
             return jsonify({"error": "forbidden"}), 403
-        logs = get_all_logs(start, end, limit, ips=allowed_ips, ip=ip if ip in allowed_ips else None)
+        logs = get_all_logs(start, end, limit, ips=allowed_ips,
+                            ip=ip if ip in allowed_ips else None,
+                            sort_by=sort_by, sort_order=sort_order)
     else:
-        logs = get_all_logs(start, end, limit, ip)
+        logs = get_all_logs(start, end, limit, ip,
+                            sort_by=sort_by, sort_order=sort_order)
     return jsonify({"events": logs, "total": len(logs)})
 
 

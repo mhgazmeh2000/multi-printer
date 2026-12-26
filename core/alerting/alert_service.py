@@ -12,6 +12,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
 
 from core.db.connection import connect
+from core.sorting import sort_items
 
 log = logging.getLogger("printguard.alerting")
 
@@ -49,6 +50,8 @@ def get_active_alerts(
     printer_ip: Optional[str] = None,
     limit: int = 50,
     since_hours: int = 72,
+    sort_by: Optional[str] = None,
+    sort_order: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Fetch and aggregate active and recent alerts from logs, printer counters,
@@ -207,12 +210,31 @@ def get_active_alerts(
     except Exception as exc:
         log.warning("Database alert aggregation error: %s", exc)
 
-    # Sort descending by timestamp
-    alerts.sort(key=lambda a: a.get("timestamp") or "", reverse=True)
-
-    # Apply severity filter if requested
+    # Validate a severity filter before sorting/limiting.
     if severity and severity != "all":
         alerts = [a for a in alerts if a.get("severity") == severity]
+
+    severity_rank = {"info": 0, "warning": 1, "critical": 2}
+    alert_sort_fields = {
+        "timestamp": lambda a: a.get("timestamp"),
+        "time": lambda a: a.get("timestamp"),
+        "date": lambda a: a.get("timestamp"),
+        "severity": lambda a: severity_rank.get(str(a.get("severity") or "").lower(), -1),
+        "category": lambda a: a.get("category"),
+        "printer_name": lambda a: (a.get("printer_name") or a.get("printer_ip") or "").lower(),
+        "printer": lambda a: (a.get("printer_name") or a.get("printer_ip") or "").lower(),
+        "printer_ip": lambda a: a.get("printer_ip"),
+        "ip": lambda a: a.get("printer_ip"),
+        "code": lambda a: a.get("code"),
+        "title": lambda a: a.get("title"),
+        "message": lambda a: (a.get("message") or "").lower(),
+        "id": lambda a: a.get("id"),
+    }
+    alerts = sort_items(
+        alerts, sort_by, sort_order, alert_sort_fields,
+        default_by="timestamp", default_order="DESC",
+        tie_breaker=lambda a: str(a.get("id") or ""),
+    )
 
     return alerts[:limit]
 

@@ -41,6 +41,19 @@
       {% endif %}
     </div>
 
+    <div class="ui-row" style="gap:8px;margin-bottom:10px;align-items:center">
+      <label class="ui-label" for="ds-sort-by" style="margin:0">مرتب‌سازی منابع داده</label>
+      <select id="ds-sort-by" class="ui-select" style="max-width:180px" onchange="dsSort.key=this.value;loadDataSources();">
+        <option value="is_default">پیش‌فرض</option>
+        <option value="name">نام</option>
+        <option value="type">نوع</option>
+        <option value="created_at">تاریخ ایجاد</option>
+        <option value="updated_at">آخرین به‌روزرسانی</option>
+      </select>
+      <button id="ds-sort-order" class="ui-btn ui-btn--sm" type="button" onclick="toggleDsSortOrder()">↓ نزولی</button>
+      <span id="ds-sort-indicator" class="ui-status" aria-live="polite"></span>
+    </div>
+
     <div id="ds-grid" class="ui-auto-grid" aria-live="polite"></div>
     <div class="ui-alert ui-alert--danger" id="ds-error" hidden></div>
   {{ ui.content_end() }}
@@ -134,12 +147,33 @@ function buildDataSourceCard(source) {
   return card;
 }
 
+let dsSort = { key: 'is_default', order: 'desc' };
+
+function updateDsSortUI() {
+  const sel = document.getElementById('ds-sort-by');
+  if (sel) sel.value = dsSort.key;
+  const btn = document.getElementById('ds-sort-order');
+  if (btn) btn.textContent = dsSort.order === 'asc' ? '↑ صعودی' : '↓ نزولی';
+  const ind = document.getElementById('ds-sort-indicator');
+  if (ind) ind.textContent = 'مرتب‌سازی: ' + (sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : dsSort.key) + (dsSort.order === 'asc' ? ' ↑' : ' ↓');
+}
+
+function toggleDsSortOrder() {
+  const TS = window.TableSort;
+  dsSort = (TS && TS.toggle)
+    ? TS.toggle(dsSort, dsSort.key)
+    : { key: dsSort.key, order: dsSort.order === 'desc' ? 'asc' : 'desc' };
+  loadDataSources();
+}
+
 async function loadDataSources() {
   setDsError('');
   dsRoot.loading.hidden = false;
   dsRoot.empty.hidden = true;
+  updateDsSortUI();
   try {
-    const res = await fetch('/api/datasources');
+    const qs = 'sort_by=' + encodeURIComponent(dsSort.key) + '&sort_order=' + encodeURIComponent(dsSort.order);
+    const res = await fetch('/api/datasources?' + qs);
     if (!res.ok) throw new Error('خطا در بارگذاری منابع داده');
     const data = await res.json();
     const items = data.datasources || [];

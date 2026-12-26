@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.datasources.base import DataSourceError, DataSourceSecurityError
 from core.dashboard.sql_security import sanitize_select, readonly_reporting, MAX_REPORT_ROWS
+from core.sorting import sort_items
 
 IDENTIFIER_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
@@ -172,12 +173,14 @@ def build_visual_sql(spec: Dict[str, Any]) -> Tuple[str, Tuple[Any, ...]]:
     fields = spec.get("fields", [])
     aggregations = spec.get("aggregations", [])
     select_parts = []
+    order_candidates = set()
 
     if fields:
         for f in fields:
             if not IDENTIFIER_RE.fullmatch(f):
                 raise DataSourceError(f"نام فیلد نامعتبر: '{f}'")
             select_parts.append(f)
+            order_candidates.add(f)
 
     if aggregations:
         for agg in aggregations:
@@ -195,6 +198,7 @@ def build_visual_sql(spec: Dict[str, Any]) -> Tuple[str, Tuple[Any, ...]]:
             expr = f"{op}({field})"
             if alias:
                 expr += f" AS {alias}"
+                order_candidates.add(alias)
             select_parts.append(expr)
 
     if not select_parts:
@@ -231,7 +235,8 @@ def build_visual_sql(spec: Dict[str, Any]) -> Tuple[str, Tuple[Any, ...]]:
     if order_by and isinstance(order_by, dict):
         o_field = order_by.get("field", "").strip()
         o_dir = "DESC" if order_by.get("dir", "ASC").upper() == "DESC" else "ASC"
-        if IDENTIFIER_RE.fullmatch(o_field):
+        allowed_order = (not order_candidates) or (o_field in order_candidates)
+        if IDENTIFIER_RE.fullmatch(o_field) and allowed_order:
             order_clause = f" ORDER BY {o_field} {o_dir}"
 
     limit = max(1, min(int(spec.get("limit", 100)), MAX_REPORT_ROWS))
@@ -268,6 +273,9 @@ def execute_query(conn: Any, query_spec: Dict[str, Any]) -> Dict[str, Any]:
     }
     """
     mode = query_spec.get("mode", "prebuilt").lower()
+    sort_by = str(query_spec.get("sort_by") or "").strip()
+    sort_order = query_spec.get("sort_order")
+    sql_already_sorted = False
 
     if mode == "prebuilt":
         query_id = query_spec.get("query_id", "")
@@ -275,9 +283,13 @@ def execute_query(conn: Any, query_spec: Dict[str, Any]) -> Dict[str, Any]:
         sql, sql_params = build_prebuilt_sql(query_id, params)
 
     elif mode == "visual":
-        spec = query_spec.get("spec", {})
+        spec = dict(query_spec.get("spec") or {})
+        existing_order = spec.get("order_by")
+        has_order = isinstance(existing_order, dict) and bool((existing_order.get("field") or "").strip())
+        if sort_by and not has_order:
+            spec["order_by"] = {"field": sort_by, "dir": sort_order or "DESC"}
         sql, sql_params = build_visual_sql(spec)
-
+        sql_already_sorted = " ORDER BY " in sql.upper()
     elif mode == "sql":
         raw_sql = query_spec.get("raw_sql", "")
         sql = validate_and_sanitize_sql(raw_sql)
@@ -297,6 +309,17 @@ def execute_query(conn: Any, query_spec: Dict[str, Any]) -> Dict[str, Any]:
     rows = []
     for r in raw_rows:
         rows.append(dict(zip(col_names, [val if val is not None else "" for val in r])))
+
+    # Server-side sort for result sets whose SQL was not already ordered (prebuilt,
+    # raw SQL, or invalid visual order_by). Column names come from result metadata;
+    # only a matching output column is sorted, so unknown fields are ignored.
+    if sort_by and not sql_already_sorted:
+        col_lookup = {str(c).lower(): str(c) for c in col_names}
+        key = sort_by.lower()
+        if key in col_lookup:
+            actual = col_lookup[key]
+            getters = {key: (lambda row, actual=actual: row.get(actual))}
+            rows = sort_items(rows, key, sort_order, getters, default_order="DESC", tie_breaker=None)
 
     return {
         "columns": columns,

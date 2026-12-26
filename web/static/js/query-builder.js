@@ -11,6 +11,7 @@
       this.currentMode = options.mode || "prebuilt";
       this.onChange = options.onChange || null;
       this.prebuiltCatalog = [];
+      this.previewSort = { key: null, order: "desc" };
 
       this.init();
     }
@@ -194,8 +195,25 @@
       return { mode: "prebuilt", query_id: "printer_pages_summary" };
     }
 
+    _esc(value) {
+      return String(value == null ? "" : value).replace(/[&<>"']/g,
+        (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    async sortPreview(field) {
+      const TS = global.TableSort;
+      this.previewSort = (TS && TS.toggle)
+        ? TS.toggle(this.previewSort, field)
+        : { key: field, order: (this.previewSort.key === field && this.previewSort.order === "desc") ? "asc" : "desc" };
+      await this.executePreview();
+    }
+
     async executePreview() {
       const spec = this.getQuerySpec();
+      if (this.previewSort && this.previewSort.key) {
+        spec.sort_by = this.previewSort.key;
+        spec.sort_order = this.previewSort.order;
+      }
       const statsEl = document.getElementById("qb-preview-stats");
       const resultEl = document.getElementById("qb-preview-result");
 
@@ -223,22 +241,31 @@
           return;
         }
 
-        // Render mini table
-        let tableHtml = '<table style="width:100%; border-collapse:collapse; direction:rtl; text-align:right;"><thead><tr style="border-bottom:1px solid var(--border); color:var(--text2);">';
+        // Render mini table with shared sortable headers (server-side sort)
+        const TS = global.TableSort;
+        let tableHtml = '<table class="ui-table" style="width:100%; border-collapse:collapse; direction:rtl; text-align:right;"><thead><tr style="border-bottom:1px solid var(--border); color:var(--text2);">';
         data.columns.forEach((c) => {
-          tableHtml += `<th style="padding:4px 8px;">${c.title}</th>`;
+          const field = this._esc(c.field);
+          if (TS && TS.headerHtml) {
+            tableHtml += TS.headerHtml(c.field, this._esc(c.title), this.previewSort, {
+              onclick: `window.__qbPreviewSort && window.__qbPreviewSort('${field}')`,
+            });
+          } else {
+            tableHtml += `<th style="padding:4px 8px;">${this._esc(c.title)}</th>`;
+          }
         });
         tableHtml += '</tr></thead><tbody>';
 
         data.rows.slice(0, 10).forEach((r) => {
           tableHtml += '<tr style="border-bottom:1px solid rgba(255,255,255,0.03);">';
           data.columns.forEach((c) => {
-            tableHtml += `<td style="padding:4px 8px; color:var(--text); font-family:var(--mono);">${r[c.field] ?? ""}</td>`;
+            tableHtml += `<td style="padding:4px 8px; color:var(--text); font-family:var(--mono);">${this._esc(r[c.field] ?? "")}</td>`;
           });
           tableHtml += '</tr>';
         });
         tableHtml += '</tbody></table>';
 
+        window.__qbPreviewSort = (field) => this.sortPreview(field);
         resultEl.innerHTML = tableHtml;
 
         if (typeof this.onChange === "function") {

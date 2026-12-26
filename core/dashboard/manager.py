@@ -156,28 +156,51 @@ def get_dashboard(conn: Any, uid: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def _dashboard_order_clause(sort_by: Optional[str], sort_order: Optional[str],
+                            prefix: str = "") -> str:
+    """Validated ORDER BY for the dashboards list (shared core.sorting)."""
+    from core.sorting import normalize_sort_params, order_sql
+    cols = {
+        "title": f"lower({prefix}title)",
+        "name": f"lower({prefix}title)",
+        "is_starred": f"{prefix}is_starred",
+        "starred": f"{prefix}is_starred",
+        "created_at": f"{prefix}created_at",
+        "updated_at": f"{prefix}updated_at",
+        "id": f"{prefix}id",
+    }
+    sort_key, _ = normalize_sort_params(sort_by, sort_order, cols)
+    if not sort_key:
+        return f" ORDER BY {prefix}is_starred DESC, {prefix}updated_at DESC, {prefix}id ASC"
+    return order_sql(sort_by, sort_order, cols, tie_breaker=f"{prefix}id ASC")
+
+
 def list_dashboards(
     conn: Any,
     user_id: Optional[int] = None,
     user_role: Optional[str] = None,
     org_id: str = "default",
+    sort_by: Optional[str] = None,
+    sort_order: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """Lists all dashboards accessible by the user."""
+    """Lists all dashboards accessible by the user, optionally sorted."""
     # Admins see all dashboards
     if user_role == "admin":
+        order_clause = _dashboard_order_clause(sort_by, sort_order)
         rows = conn.execute(
-            """
+            f"""
             SELECT id, uid, title, description, owner_id, is_starred, created_at, updated_at
             FROM dashboards
             WHERE org_id = ?
-            ORDER BY is_starred DESC, updated_at DESC
+            {order_clause}
             """,
             (org_id,),
         ).fetchall()
     else:
         # Non-admins see dashboards they own or where they have permission, or dashboards without restrictive perms
+        order_clause = _dashboard_order_clause(sort_by, sort_order, prefix="d.")
         rows = conn.execute(
-            """
+            f"""
             SELECT DISTINCT d.id, d.uid, d.title, d.description, d.owner_id, d.is_starred, d.created_at, d.updated_at
             FROM dashboards d
             LEFT JOIN dashboard_permissions p ON d.id = p.dashboard_id
@@ -187,7 +210,7 @@ def list_dashboards(
                 OR p.group_id = ?
                 OR (SELECT COUNT(*) FROM dashboard_permissions WHERE dashboard_id = d.id) = 0
             )
-            ORDER BY d.is_starred DESC, d.updated_at DESC
+            {order_clause}
             """,
             (org_id, user_id, user_id, user_role),
         ).fetchall()

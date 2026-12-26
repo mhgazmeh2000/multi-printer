@@ -155,10 +155,10 @@ class User(UserMixin):
         )
 
     @classmethod
-    def all(cls):
-        """Return all users."""
+    def all(cls, sort_by=None, sort_order=None):
+        """Return all users, optionally sorted."""
 
-        return [cls.from_dict(row) for row in list_users()]
+        return [cls.from_dict(row) for row in list_users(sort_by=sort_by, sort_order=sort_order)]
 
     @classmethod
     def total_count(cls):

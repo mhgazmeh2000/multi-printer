@@ -33,12 +33,16 @@ def api_active_alerts():
     printer = request.args.get("printer")
     limit = min(int(request.args.get("limit", 50)), 200)
     since_hours = int(request.args.get("since_hours", 72))
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or request.args.get("order")
 
     alerts = get_active_alerts(
         severity=severity,
         printer_ip=printer,
         limit=limit,
         since_hours=since_hours,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
     return jsonify({
         "success": True,

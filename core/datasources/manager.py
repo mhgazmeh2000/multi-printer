@@ -147,14 +147,31 @@ def get_datasource(conn: Any, uid: str, mask: bool = True) -> Optional[Dict[str,
     }
 
 
-def list_datasources(conn: Any, org_id: str = "default", mask: bool = True) -> List[Dict[str, Any]]:
-    """Lists all data sources in the organization."""
+def list_datasources(conn: Any, org_id: str = "default", mask: bool = True,
+                     sort_by: Optional[str] = None,
+                     sort_order: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Lists all data sources in the organization, optionally sorted."""
+    from core.sorting import normalize_sort_params, order_sql
+    ds_sort_cols = {
+        "name": "lower(name)",
+        "type": "lower(type)",
+        "is_default": "is_default",
+        "default": "is_default",
+        "created_at": "created_at",
+        "updated_at": "updated_at",
+        "id": "id",
+    }
+    sort_key, _ = normalize_sort_params(sort_by, sort_order, ds_sort_cols)
+    if sort_key:
+        order_clause = order_sql(sort_by, sort_order, ds_sort_cols, tie_breaker="id ASC")
+    else:
+        order_clause = " ORDER BY is_default DESC, name ASC, id ASC"
     rows = conn.execute(
-        """
+        f"""
         SELECT id, uid, name, type, config, is_default, org_id, created_at, updated_at
         FROM data_sources
         WHERE org_id = ?
-        ORDER BY is_default DESC, name ASC
+        {order_clause}
         """,
         (org_id,),
     ).fetchall()

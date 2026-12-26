@@ -27,6 +27,7 @@ from core.db.schema import (
     is_postgres,
     verify_postgres_tables,
 )
+from core.sorting import order_sql
 from core.time_utils import to_filter_bound, to_utc_z, utc_now_iso
 
 log = logging.getLogger("PrinterMonitor")
@@ -221,6 +222,8 @@ def get_recent_events(
     ip_address: str = None,
     start: str = None,
     end: str = None,
+    sort_by: str = None,
+    sort_order: str = None,
 ) -> List[Dict[str, Any]]:
     """
     Get recent security events with different filters.
@@ -268,12 +271,32 @@ def get_recent_events(
 
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
+        security_sort_cols = {
+            "timestamp": "timestamp",
+            "event_type": "event_type",
+            "severity": "severity",
+            "user_identifier": "user_identifier",
+            "username": "user_identifier",
+            "user": "user_identifier",
+            "user_id": "user_id",
+            "ip_address": "ip_address",
+            "ip": "ip_address",
+            "endpoint": "endpoint",
+            "success": "success",
+            "status": "success",
+            "id": "id",
+        }
+        order_clause = order_sql(
+            sort_by, sort_order, security_sort_cols,
+            default_by="timestamp", default_order="DESC",
+        )
+
         with _db_conn() as conn:
             rows = conn.execute(f'''
                 SELECT id, timestamp, event_type, severity, user_identifier,
                        user_id, ip_address, user_agent, endpoint, success, details
                 FROM security_events {where}
-                ORDER BY timestamp DESC LIMIT ?
+                {order_clause} LIMIT ?
             ''', params + [limit]).fetchall()
 
             return [

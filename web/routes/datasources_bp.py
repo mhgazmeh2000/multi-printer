@@ -52,9 +52,14 @@ def api_list_drivers():
 def api_list_datasources():
     """Lists all configured data sources."""
     org_id = request.args.get("org_id", "default")
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or request.args.get("order")
     conn = get_connection(timeout=10.0)
     try:
-        items = list_datasources(conn, org_id=org_id, mask=True)
+        items = list_datasources(
+            conn, org_id=org_id, mask=True,
+            sort_by=sort_by, sort_order=sort_order,
+        )
         return jsonify({"datasources": items, "total": len(items)})
     finally:
         conn.close()

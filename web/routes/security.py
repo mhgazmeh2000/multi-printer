@@ -84,11 +84,15 @@ def api_security_events():
     event_type = request.args.get("event_type") or None
     severity = request.args.get("severity") or None
     user_id = request.args.get("user_id", type=int)
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or request.args.get("order")
     events = get_recent_events(
         limit=limit,
         event_type=event_type,
         severity=severity,
         user_id=user_id,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
     events = [_localize_event(event) for event in events]
     return jsonify({

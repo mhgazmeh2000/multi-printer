@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 import requests
 
 from config import settings
+from core.sorting import sort_items
 from core.time_utils import to_utc_z
 
 log = logging.getLogger("PrinterMonitor")
@@ -263,7 +264,7 @@ def clear_history():
 def filter_history(history=None, *, to=None, phone=None, recipient=None, number=None,
                    ok=None, success=None, sent=None, status=None, text=None, q=None,
                    search=None, limit=None, offset=None, order=None, channel=None,
-                   type=None, **kwargs):
+                   type=None, sort_by=None, sort_order=None, **kwargs):
     """Return SMS history entries, newest first, with optional filters.
 
     Accepts loose aliases so callers/tests can use either name.
@@ -301,6 +302,10 @@ def filter_history(history=None, *, to=None, phone=None, recipient=None, number=
         channel = kwargs.get("channel")
     if type is None:
         type = kwargs.get("type")
+    if sort_by is None:
+        sort_by = kwargs.get("sort_by")
+    if sort_order is None:
+        sort_order = kwargs.get("sort_order")
     channel_filter = channel or type or kwargs.get("channel") or kwargs.get("type")
 
     items = load_history() if history is None else list(history)
@@ -333,8 +338,32 @@ def filter_history(history=None, *, to=None, phone=None, recipient=None, number=
                  or lf in str(e.get("to") or "").lower()
                  or lf in str(e.get("status") or "").lower()]
 
-    # ordering: default newest first
-    if str(order or "").lower() in ("asc", "oldest", "old"):
+    # ordering: whitelist column sort (shared core.sorting), else default newest first
+    sms_sort_fields = {
+        "to": lambda e: e.get("to"),
+        "phone": lambda e: e.get("to"),
+        "recipient": lambda e: e.get("to"),
+        "channel": lambda e: e.get("channel") or e.get("type") or "sms",
+        "type": lambda e: e.get("channel") or e.get("type") or "sms",
+        "text": lambda e: e.get("text"),
+        "message": lambda e: e.get("text"),
+        "at": lambda e: e.get("at"),
+        "time": lambda e: e.get("at"),
+        "timestamp": lambda e: e.get("at"),
+        "date": lambda e: e.get("at"),
+        "status": lambda e: e.get("status"),
+        "ok": lambda e: bool(e.get("ok")),
+        "success": lambda e: bool(e.get("ok")),
+        "delivery_status": lambda e: e.get("delivery_status"),
+        "rec_id": lambda e: e.get("rec_id"),
+    }
+    has_valid_sort = str(sort_by or "").strip().lower() in sms_sort_fields
+    if has_valid_sort:
+        items = sort_items(
+            items, sort_by, sort_order, sms_sort_fields,
+            tie_breaker=lambda e: e.get("at") or "",
+        )
+    elif str(order or "").lower() in ("asc", "oldest", "old"):
         pass  # keep oldest first
     else:
         items = list(reversed(items))

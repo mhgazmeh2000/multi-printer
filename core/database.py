@@ -43,6 +43,7 @@ from core.db import db_connection as core_db_connection
 from core.db import resolve_backend
 from core.db import get_connection as core_db_get_connection
 from core.db.schema import APP_TABLES as _PG_APP_TABLES, verify_postgres_tables
+from core.sorting import order_sql
 from core.time_utils import (to_filter_bound, to_local_day, to_sort_key,
                              to_utc_z, utc_now_iso)
 # NOTE: from core import store has been removed (dynamic import inside the add_event function)
@@ -627,16 +628,28 @@ def touch_user_login(user_id: int) -> None:
     )
 
 
-def list_users() -> list:
-    """Return all user rows as a list of dicts."""
+def list_users(sort_by=None, sort_order=None) -> list:
+    """Return all user rows as a list of dicts, optionally sorted."""
 
     try:
-        with db_connection() as conn:
-            rows = conn.execute(
-                f'''
-                SELECT {_USER_SELECT_COLS}
-                FROM users
-                ORDER BY
+        from core.sorting import order_sql
+
+        user_sort_cols = {
+            "username": "lower(username)",
+            "email": "lower(email)",
+            "role": "CASE role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END",
+            "is_verified": "is_verified",
+            "verified": "is_verified",
+            "created_at": "created_at",
+            "last_login_at": "last_login_at",
+            "id": "id",
+        }
+        order_clause = order_sql(
+            sort_by, sort_order, user_sort_cols,
+            tie_breaker="lower(username) ASC",
+        )
+        if not order_clause:
+            order_clause = '''ORDER BY
                     CASE role
                         WHEN 'admin' THEN 0
                         WHEN 'manager' THEN 1
@@ -648,7 +661,13 @@ def list_users() -> list:
                     -- استثنا را می‌گیرد، خطا بی‌صدا «[]» می‌داد (سنجیده‌شده).
                     -- ``lower(username)`` روی هر دو backend کار می‌کند و همان
                     -- ترتیب ASCII بی‌توجه به بزرگی/کوچکی را می‌دهد.
-                    lower(username) ASC
+                    lower(username) ASC'''
+        with db_connection() as conn:
+            rows = conn.execute(
+                f'''
+                SELECT {_USER_SELECT_COLS}
+                FROM users
+                {order_clause}
                 '''
             ).fetchall()
             return [_user_row_to_dict(r) for r in rows]
@@ -954,8 +973,46 @@ def _row_to_dict(row) -> dict:
     }
 
 
-def get_log(ip: str, limit: int = 500, ips=None) -> list:
-    """Return the most recent log rows of one printer."""
+# Whitelist of public sort keys for event tables. Values are static SQL
+# expressions (never user input); order_sql validates keys and direction.
+_LOG_SORT_COLUMNS = {
+    "timestamp": "timestamp",
+    "time": "timestamp",
+    "date": "timestamp",
+    "printer_name": "lower(printer_name)",
+    "printer": "lower(printer_name)",
+    "device": "lower(printer_name)",
+    "printer_ip": "printer_ip",
+    "ip": "printer_ip",
+    "type": "type",
+    "message": "lower(message)",
+    "pages": "pages",
+    "color": "lower(color)",
+    "username": "lower(username)",
+    "user": "lower(username)",
+    "code": "code",
+    "severity": (
+        "CASE severity WHEN 'info' THEN 0 WHEN 'success' THEN 1 "
+        "WHEN 'warning' THEN 2 WHEN 'error' THEN 3 ELSE 0 END"
+    ),
+    "id": "id",
+}
+
+
+def _log_order_clause(sort_by=None, sort_order=None) -> str:
+    """Return the validated ORDER BY clause for the logs table."""
+
+    return order_sql(
+        sort_by,
+        sort_order,
+        _LOG_SORT_COLUMNS,
+        default_by="timestamp",
+        default_order="DESC",
+    )
+
+
+def get_log(ip: str, limit: int = 500, ips=None, sort_by=None, sort_order=None) -> list:
+    """Return the log rows of one printer, optionally sorted."""
 
     try:
         params = []
@@ -969,13 +1026,14 @@ def get_log(ip: str, limit: int = 500, ips=None) -> list:
         else:
             where = "WHERE printer_ip = ?"
             params.append(ip)
+        order_clause = _log_order_clause(sort_by, sort_order)
         with db_connection() as conn:
             rows = conn.execute(
                 f'''
                 SELECT printer_ip, printer_name, timestamp, type, message,
                        pages, color, code, severity, paper_size, username, details
                 FROM logs {where}
-                ORDER BY timestamp DESC LIMIT ?
+                {order_clause} LIMIT ?
                 ''',
                 params + [limit],
             ).fetchall()
@@ -985,8 +1043,9 @@ def get_log(ip: str, limit: int = 500, ips=None) -> list:
         return []
 
 
-def get_all_logs(start=None, end=None, limit: int = 1000, ip=None, ips=None) -> list:
-    """Return log rows across printers, optionally filtered by time range and printer."""
+def get_all_logs(start=None, end=None, limit: int = 1000, ip=None, ips=None,
+                 sort_by=None, sort_order=None) -> list:
+    """Return log rows across printers, filtered and optionally sorted."""
 
     try:
         # Phase E.3: Range parameters come from query string (local/naive/aware date) and
@@ -1023,7 +1082,7 @@ def get_all_logs(start=None, end=None, limit: int = 1000, ip=None, ips=None) -> 
         '''
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY timestamp DESC LIMIT ?"
+        query += _log_order_clause(sort_by, sort_order) + " LIMIT ?"
         params.append(limit)
 
         with db_connection() as conn:

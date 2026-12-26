@@ -45,12 +45,12 @@
   <!-- Recent Logs Table -->
   <div class="card" style="background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:20px;">
     <h3 style="margin:0 0 14px; font-size:16px; color:var(--text);">آخرین وضعیت ورود و خروج شیفت جاری</h3>
-    <table style="width:100%; border-collapse:collapse; direction:rtl; text-align:right; font-size:13px;">
+    <table class="ui-table" style="width:100%; border-collapse:collapse; direction:rtl; text-align:right; font-size:13px;">
       <thead>
         <tr style="border-bottom:1px solid var(--border); color:var(--text2);">
-          <th style="padding:10px;">نام و نام خانوادگی</th>
-          <th style="padding:10px;">ساعت ثبت ورود</th>
-          <th style="padding:10px;">وضعیت</th>
+          <th style="padding:10px;" data-sort="name">نام و نام خانوادگی</th>
+          <th style="padding:10px;" data-sort="time">ساعت ثبت ورود</th>
+          <th style="padding:10px;" data-sort="status">وضعیت</th>
         </tr>
       </thead>
       <tbody id="att-table-body">
@@ -74,4 +74,26 @@
   </div>
 
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Sample static plugin table: reuse the shared sortable-table contract client-side.
+document.addEventListener('DOMContentLoaded', () => {
+  const tbody = document.getElementById('att-table-body');
+  const table = tbody ? tbody.closest('table') : null;
+  if (!table || typeof initSortableTable !== 'function') return;
+  const colIndex = { name: 0, time: 1, status: 2 };
+  initSortableTable(table, (key, order) => {
+    const dir = order === 'asc' ? 1 : -1;
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((a, b) => {
+      const av = a.children[colIndex[key]].textContent.trim();
+      const bv = b.children[colIndex[key]].textContent.trim();
+      return av.localeCompare(bv, 'fa') * dir;
+    });
+    rows.forEach((row) => tbody.appendChild(row));
+  });
+});
+</script>
 {% endblock %}

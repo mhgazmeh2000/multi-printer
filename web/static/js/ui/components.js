@@ -359,5 +359,184 @@
   global.showPrompt = showPrompt;
   global.showAlert = showAlert;
 
+  // ── Central reusable table sorting (static + dynamically rendered tables) ──
+  // One contract for every table in the app:
+  //   state = { key: '<column>', order: 'asc' | 'desc' }
+  //   TableSort.headerHtml(key, label, state, { onclick }) → <th data-sort=...>
+  //   TableSort.toggle(state, key) alternates DESC/ASC for the active column.
+  //   TableSort.init(table, onSort) binds static headers (users, SMS history).
+  //   TableSort.query(state) builds the sort_by/sort_order query string.
+  // The server does the real sorting; the UI only shows the returned order and
+  // the indicator (CSS is-sort-asc / is-sort-desc + aria-sort).
+  const sortState = new WeakMap();
+  function sortStateOf(el) { return sortState.get(el) || { key: null, order: null }; }
+  function updateSortIndicators(el, key, order) {
+    el.querySelectorAll('th[data-sort]').forEach((th) => {
+      th.classList.add('ui-sortable');
+      const active = th.getAttribute('data-sort') === key;
+      th.classList.toggle('is-sort-asc', active && order === 'asc');
+      th.classList.toggle('is-sort-desc', active && order === 'desc');
+      th.setAttribute('aria-sort', active ? (order === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
+  }
+  const TableSort = {
+    toggle(state, key, firstOrder) {
+      const prev = state || {};
+      const first = firstOrder || 'desc';
+      let order;
+      if (prev.key === key) order = prev.order === 'desc' ? 'asc' : 'desc';
+      else order = first;
+      return { key, order };
+    },
+    headerHtml(key, label, state, opts) {
+      const active = Boolean(state && state.key === key);
+      const order = active ? (state.order || 'desc') : null;
+      const cls = 'ui-sortable' + (active ? (order === 'asc' ? ' is-sort-asc' : ' is-sort-desc') : '');
+      const aria = active ? (order === 'asc' ? 'ascending' : 'descending') : 'none';
+      const click = (opts && opts.onclick) || '';
+      const onclickAttr = click ? ` onclick="${click}"` : '';
+      const keyAttr = click ? ` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"` : '';
+      return `<th class="${cls}" data-sort="${key}" aria-sort="${aria}" tabindex="0"${onclickAttr}${keyAttr}>${label}</th>`;
+    },
+    query(state, byParam, orderParam) {
+      if (!state || !state.key) return '';
+      const params = new URLSearchParams();
+      params.set(byParam || 'sort_by', state.key);
+      params.set(orderParam || 'sort_order', state.order || 'desc');
+      return params.toString();
+    },
+  };
+  function initSortableTable(table, onSort, opts) {
+    const el = typeof table === 'string' ? document.querySelector(table) : table;
+    if (!el || el.__tableSortBound) return;
+    el.__tableSortBound = true;
+    if (opts && opts.state) sortState.set(el, opts.state);
+    const activate = (th) => {
+      const key = th.getAttribute('data-sort');
+      const next = TableSort.toggle(sortStateOf(el), key, opts && opts.firstOrder);
+      sortState.set(el, next);
+      updateSortIndicators(el, next.key, next.order);
+      if (typeof onSort === 'function') onSort(next.key, next.order);
+    };
+    el.addEventListener('click', (e) => {
+      const th = e.target.closest && e.target.closest('th[data-sort]');
+      if (th && el.contains(th)) activate(th);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const th = e.target.closest && e.target.closest('th[data-sort]');
+      if (th && el.contains(th)) { e.preventDefault(); activate(th); }
+    });
+    el.querySelectorAll('th[data-sort]').forEach((th) => {
+      th.classList.add('ui-sortable');
+      if (!th.hasAttribute('tabindex')) th.setAttribute('tabindex', '0');
+    });
+  }
+  /* ───────────── Tabs (accessible, keyboard + persisted) ─────────────
+     Markup contract: container [data-ui-tabs] with buttons
+     [role="tab"][data-tab="key"] and panels [role="tabpanel"][data-tab-panel="key"].
+     Active tab is kept in localStorage and the URL hash (#tab-<key>) so a reload restores it. */
+  function initTabs(root, opts) {
+    opts = opts || {};
+    const el = typeof root === 'string' ? document.querySelector(root) : root;
+    if (!el) return null;
+    if (el.__uiTabs) return el.__uiTabs;
+    const tabs = Array.from(el.querySelectorAll('[role="tab"][data-tab]'));
+    const panels = Array.from(el.querySelectorAll('[role="tabpanel"][data-tab-panel]'));
+    const keys = tabs.map((t) => t.dataset.tab);
+    if (!keys.length) return null;
+    const persistKey = opts.persistKey || el.dataset.persist || '';
+    const storageKey = persistKey ? 'ui.tabs.' + persistKey : '';
+    const keyFromHash = () => {
+      try {
+        const h = String(global.location.hash || '').replace(/^#/, '');
+        return h.indexOf('tab-') === 0 ? h.slice(4) : '';
+      } catch (_) { return ''; }
+    };
+    const readStored = () => {
+      const fromHash = keyFromHash();
+      if (fromHash && keys.includes(fromHash)) return fromHash;
+      if (storageKey) {
+        try {
+          const saved = global.localStorage.getItem(storageKey);
+          if (saved && keys.includes(saved)) return saved;
+        } catch (_) { /* storage blocked */ }
+      }
+      return null;
+    };
+    const writeStored = (key) => {
+      if (storageKey) { try { global.localStorage.setItem(storageKey, key); } catch (_) { /* ignore */ } }
+      try {
+        if (keyFromHash() !== key && global.history && global.history.replaceState) {
+          global.history.replaceState(null, '', '#tab-' + key);
+        }
+      } catch (_) { /* ignore */ }
+    };
+    const apply = (key) => {
+      tabs.forEach((t) => {
+        const on = t.dataset.tab === key;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.setAttribute('tabindex', on ? '0' : '-1');
+      });
+      panels.forEach((p) => {
+        const on = p.dataset.tabPanel === key;
+        p.classList.toggle('is-active', on);
+        if (on) p.removeAttribute('hidden'); else p.setAttribute('hidden', '');
+      });
+    };
+    const api = {
+      el, keys, active: null,
+      activate(key, options) {
+        options = options || {};
+        if (!keys.includes(key)) return false;
+        const prev = api.active;
+        apply(key);
+        api.active = key;
+        if (!options.initial) writeStored(key);
+        if (prev !== key && typeof opts.onChange === 'function') opts.onChange(key, prev);
+        if (options.focus) {
+          const tab = tabs.find((t) => t.dataset.tab === key);
+          if (tab) tab.focus();
+        }
+        return true;
+      },
+    };
+    const isRtl = () => {
+      try { return getComputedStyle(el).direction === 'rtl'; } catch (_) { return true; }
+    };
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => api.activate(tab.dataset.tab));
+      tab.addEventListener('keydown', (event) => {
+        const rtl = isRtl();
+        let next = null;
+        if (event.key === 'ArrowRight') next = index + (rtl ? -1 : 1);
+        else if (event.key === 'ArrowLeft') next = index + (rtl ? 1 : -1);
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = keys.length - 1;
+        else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          api.activate(tab.dataset.tab, { focus: true });
+          return;
+        }
+        if (next == null) return;
+        event.preventDefault();
+        api.activate(keys[(next + keys.length) % keys.length], { focus: true });
+      });
+    });
+    global.addEventListener('hashchange', () => {
+      const key = keyFromHash();
+      if (key && keys.includes(key) && key !== api.active) api.activate(key, { initial: true });
+    });
+    el.__uiTabs = api;
+    api.activate(readStored() || keys[0], { initial: true });
+    return api;
+  }
+  global.TableSort = TableSort;
+  global.initSortableTable = initSortableTable;
+  global.initTabs = initTabs;
+  global.updateSortIndicators = updateSortIndicators;
+  global.sortStateOf = sortStateOf;
+
   global.UI = { h, svg, clear, fmt, tone, Chip, Panel, StatCard, KeyValue, DataTable, AlertsPanel, DualAxisChart, PanelGrid };
 })(window);

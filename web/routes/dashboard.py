@@ -140,9 +140,14 @@ def api_list_dashboards():
     user_id = current_user.id if current_user.is_authenticated else None
     user_role = current_user.role if current_user.is_authenticated else "viewer"
 
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or request.args.get("order")
     conn = get_connection(timeout=10.0)
     try:
-        items = list_dashboards(conn, user_id=user_id, user_role=user_role)
+        items = list_dashboards(
+            conn, user_id=user_id, user_role=user_role,
+            sort_by=sort_by, sort_order=sort_order,
+        )
         return jsonify({"dashboards": items, "total": len(items)})
     finally:
         conn.close()

@@ -140,9 +140,11 @@ def api_office_options():
 @bp.route("/api/users", methods=["GET"])
 @users_access_required
 def api_users():
-    """Return all users."""
+    """Return all users, with optional whitelist sorting."""
 
-    users = [u for u in User.all() if u]
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or request.args.get("order")
+    users = [u for u in User.all(sort_by=sort_by, sort_order=sort_order) if u]
     return jsonify({"users": [_serialize_user(u) for u in users], "total": len(users)})
 
 
@@ -436,20 +438,35 @@ def api_user_sensor_alert_set(user_id):
 @bp.route("/api/sensor-alert", methods=["GET"])
 @users_access_required
 def api_sensor_alert_get():
-    """Return the sensor-alert settings of a user."""
+    """Return sensor-alert settings, templates, defaults and placeholder guide."""
 
-    from core.sensor_alert import load_config
-    return jsonify(load_config())
+    from core.sensor_alert import load_config, get_placeholders_info, get_default_templates
+    config = load_config()
+    return jsonify({
+        **config,
+        "placeholders": get_placeholders_info(),
+        "defaults": get_default_templates(),
+    })
 
 
 @bp.route("/api/sensor-alert", methods=["POST"])
 @users_access_required
 def api_sensor_alert_set():
-    """Save the sensor-alert settings of a user."""
+    """Save sensor-alert settings and message templates (independent channels)."""
 
-    from core.sensor_alert import save_config, load_config
+    from core.sensor_alert import (
+        save_config, load_config, validate_template_values,
+    )
     data = request.get_json(silent=True) or {}
     config = load_config()
+    template_values, errors, invalid = validate_template_values(data, current=config)
+    if errors:
+        return jsonify({
+            "error": "; ".join(errors.values()),
+            "errors": errors,
+            "invalid_placeholders": invalid,
+        }), 400
+    config.update(template_values)
     config["enabled"] = bool(data.get("enabled", config.get("enabled", False)))
     config["recipient_emails"] = data.get("recipient_emails", config.get("recipient_emails", []))
     config["user_ids"] = [int(x) for x in (data.get("user_ids", config.get("user_ids", [])))]
@@ -465,6 +482,26 @@ def api_sensor_alert_set():
     config["end_hour"] = int(data.get("end_hour", config.get("end_hour", 24)))
     save_config(config)
     return jsonify({"status": "ok", "config": config})
+
+
+@bp.route("/api/sensor-alert/preview", methods=["POST"])
+@users_access_required
+def api_sensor_alert_preview():
+    """Render sample SMS/e-mail previews using the same backend template engine."""
+
+    from core.sensor_alert import (
+        load_config, validate_template_values, render_alert_preview,
+    )
+    data = request.get_json(silent=True) or {}
+    current = load_config()
+    values, errors, invalid = validate_template_values(data, current=current)
+    if errors:
+        return jsonify({
+            "error": "; ".join(errors.values()),
+            "errors": errors,
+            "invalid_placeholders": invalid,
+        }), 400
+    return jsonify({"preview": render_alert_preview(values)})
 
 # ─── System Settings (Google, SMTP) ──────────────────────────
 _SYSTEM_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'system_config.json')
@@ -641,7 +678,9 @@ def api_sms_history():
     offset = request.args.get("offset") or request.args.get("skip")
     order = request.args.get("order")
     channel = request.args.get("channel") or request.args.get("type")
-    items = filter_history(to=to, ok=ok, status=status, text=text, limit=limit, offset=offset, order=order, channel=channel)
+    sort_by = request.args.get("sort_by") or request.args.get("sort")
+    sort_order = request.args.get("sort_order") or order
+    items = filter_history(to=to, ok=ok, status=status, text=text, limit=limit, offset=offset, order=order, channel=channel, sort_by=sort_by, sort_order=sort_order)
     return jsonify({"items": items, "total": len(items)})
 
 

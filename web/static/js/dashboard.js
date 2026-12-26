@@ -240,6 +240,22 @@ let serverInfo  = {};
 
 const PAGE_SIZE = 20;
 const _pgState  = {};
+// Shared server-side sort state for every event table (global + per-device).
+// The API sorts in SQL; the UI only renders the received order + indicator.
+let _logSort = { key: 'timestamp', order: 'desc' };
+function _logSortParams() {
+  return `&sort_by=${encodeURIComponent(_logSort.key)}&sort_order=${encodeURIComponent(_logSort.order)}`;
+}
+function _logSortHeader(key, label, containerId) {
+  const onclick = `applyLogSort('${containerId}','${key}')`;
+  if (window.TableSort && typeof TableSort.headerHtml === 'function') {
+    return TableSort.headerHtml(key, label, _logSort, { onclick });
+  }
+  const active = _logSort.key === key;
+  const order = active ? _logSort.order : null;
+  const cls = 'ui-sortable' + (active ? (order === 'asc' ? ' is-sort-asc' : ' is-sort-desc') : '');
+  return `<th class="${cls}" data-sort="${key}" aria-sort="${active ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}" tabindex="0" onclick="${onclick}">${label}</th>`;
+}
 
 // ════════════════════════════════════════════════
 // EVENT FILTER — shared component (js/log-filter.js)
@@ -951,7 +967,7 @@ async function fetchLogsInBackground() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    let url = `${API}/api/logs/all?limit=${_globalLogRangeActive() ? FILTERED_LOG_LIMIT : BACKGROUND_LOG_LIMIT}`;
+    let url = `${API}/api/logs/all?limit=${_globalLogRangeActive() ? FILTERED_LOG_LIMIT : BACKGROUND_LOG_LIMIT}${_logSortParams()}`;
     if (_globalLogRange.start) url += `&start=${encodeURIComponent(_globalLogRange.start)}`;
     if (_globalLogRange.end) url += `&end=${encodeURIComponent(_globalLogRange.end)}`;
     const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
@@ -2554,10 +2570,18 @@ function _pgRender(containerId, counterId) {
   const hasPrinter = st.events.some(e => e.printer_name);
   const hasUser    = st.events.some(e => e.username);
 
-  const tableHTML = `<table class="log-table"><thead><tr>
-    <th>زمان</th>${hasPrinter?'<th>دستگاه</th>':''}
-    <th>نوع</th><th>پیام</th><th>صفحات</th><th>رنگ</th>${hasUser?'<th>کاربر/سیستم</th>':''}<th>کد</th><th>اهمیت</th>
-   </thead><tbody>${_buildRows(slice, hasPrinter, hasUser)}</tbody></table>`;
+  const headCells = [
+    _logSortHeader('timestamp', 'زمان', containerId),
+    ...(hasPrinter ? [_logSortHeader('printer_name', 'دستگاه', containerId)] : []),
+    _logSortHeader('type', 'نوع', containerId),
+    _logSortHeader('message', 'پیام', containerId),
+    _logSortHeader('pages', 'صفحات', containerId),
+    _logSortHeader('color', 'رنگ', containerId),
+    ...(hasUser ? [_logSortHeader('username', 'کاربر/سیستم', containerId)] : []),
+    _logSortHeader('code', 'کد', containerId),
+    _logSortHeader('severity', 'اهمیت', containerId),
+  ].join('');
+  const tableHTML = `<table class="log-table"><thead><tr>${headCells}</tr></thead><tbody>${_buildRows(slice, hasPrinter, hasUser)}</tbody></table>`;
 
   const pgHTML = _buildPagination(containerId, filtered.length, st.page, PAGE_SIZE);
 
@@ -2600,12 +2624,44 @@ function _pgFiltered(st, containerId) {
   return types.length ? st.events.filter(e => types.includes(e.type)) : st.events;
 }
 
+// Re-fetch the event list with the new server-side sort and re-render every
+// mounted event table (global + per-device), keeping all filters and pagination.
+async function applyLogSort(containerId, key) {
+  const prev = _logSort;
+  const next = (window.TableSort && typeof TableSort.toggle === 'function')
+    ? TableSort.toggle(prev, key)
+    : { key, order: (prev.key === key && prev.order === 'desc') ? 'asc' : 'desc' };
+  _logSort = next;
+  const limit = _globalLogRangeActive() ? FILTERED_LOG_LIMIT : BACKGROUND_LOG_LIMIT;
+  let url = `${API}/api/logs/all?limit=${limit}${_logSortParams()}`;
+  if (_globalLogRange.start) url += `&start=${encodeURIComponent(_globalLogRange.start)}`;
+  if (_globalLogRange.end) url += `&end=${encodeURIComponent(_globalLogRange.end)}`;
+  try {
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    allEvents = data.events || [];
+    _logsRevision += 1;
+    if (_pgState['global-log']) _pgState['global-log'].page = 1;
+    if (document.getElementById('global-log')) renderGlobalLog(allEvents);
+    Object.keys(_pgState).filter(id => id.startsWith('plog-')).forEach(id => {
+      if (!document.getElementById(id)) return;
+      const ip = id.slice(5).replace(/-/g, '.');
+      renderLogTable(allEvents.filter(e => e.printer_ip === ip), id, _pgState[id].counterId);
+    });
+  } catch (e) {
+    _logSort = prev;
+    console.error(e);
+    toast('خطا در مرتب‌سازی رویدادها', 'e');
+  }
+}
+
 // ══════════════════════════════════════════════════
 // DATE FILTER
 // ══════════════════════════════════════════════════
 async function applyDateFilter(ip) {
   const { start, end } = getLogRange(ip);
-  let url = `${API}/api/logs/all?limit=10000`;
+  let url = `${API}/api/logs/all?limit=10000${_logSortParams()}`;
   if (start) url += `&start=${encodeURIComponent(start)}`;
   if (end) url += `&end=${encodeURIComponent(end)}`;
   if (ip) url += `&ip=${encodeURIComponent(ip)}`;

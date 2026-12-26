@@ -206,14 +206,29 @@
       const pType = panel.type || "stat";
       const config = panel.config || {};
       const sampleData = this.getMockOrSampleData(pType);
+      const queryBacked = Boolean(panel.query && (panel.query.mode || panel.query.raw_sql));
+      const serverSortable = pType === "table" && panel.query && panel.query.mode === "visual";
+      let sortState = { key: null, order: null };
+      let loadLive = null;
+
+      const mount = (data) => {
+        const renderCfg = { title: panel.title, ...config };
+        if (pType === "table") {
+          renderCfg.sortState = sortState;
+          if (serverSortable && loadLive) {
+            renderCfg.onSort = (field, order) => {
+              sortState = { key: field, order };
+              loadLive({ field, dir: order });
+            };
+          }
+        }
+        if (global.PrintGuardPanels) {
+          global.PrintGuardPanels.render(pType, container, data, renderCfg);
+        }
+      };
 
       // Render initial sample/cached data immediately
-      if (global.PrintGuardPanels) {
-        global.PrintGuardPanels.render(pType, container, sampleData, {
-          title: panel.title,
-          ...config,
-        });
-      }
+      mount(sampleData);
 
       // If panel is AlertList, fetch real live alerts from API
       if (pType === "alertlist") {
@@ -221,45 +236,40 @@
           const res = await fetch("/api/alerts/active");
           if (res.ok) {
             const json = await res.json();
-            if (json.alerts && global.PrintGuardPanels) {
-              global.PrintGuardPanels.render(pType, container, json.alerts, {
-                title: panel.title,
-                ...config,
-              });
-            }
+            if (json.alerts) mount(json.alerts);
           }
         } catch (e) {
           // fallback data remains
         }
-      } else if (panel.query && (panel.query.mode || panel.query.raw_sql)) {
-        // Query Engine integration
-        try {
-          const res = await fetch("/api/query/preview", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-CSRFToken": window.CSRF_TOKEN || "",
-            },
-            body: JSON.stringify({
-              query: panel.query,
-              datasource_uid: panel.datasource_uid || "default",
-            }),
-          });
-          if (res.ok) {
-            const qRes = await res.json();
-            if (qRes.success && qRes.result && qRes.result.rows && qRes.result.rows.length > 0) {
-              const liveData = this.formatQueryResultForPanel(pType, qRes.result);
-              if (liveData && global.PrintGuardPanels) {
-                global.PrintGuardPanels.render(pType, container, liveData, {
-                  title: panel.title,
-                  ...config,
-                });
+      } else if (queryBacked) {
+        loadLive = async (orderBy) => {
+          const query = JSON.parse(JSON.stringify(panel.query));
+          if (orderBy && query.spec) query.spec.order_by = orderBy;
+          try {
+            const res = await fetch("/api/query/preview", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": window.CSRF_TOKEN || "",
+              },
+              body: JSON.stringify({
+                query: query,
+                datasource_uid: panel.datasource_uid || "default",
+              }),
+            });
+            if (res.ok) {
+              const qRes = await res.json();
+              const result = qRes.result || qRes;
+              if (result && result.rows && result.rows.length > 0) {
+                const liveData = this.formatQueryResultForPanel(pType, result);
+                if (liveData) mount(liveData);
               }
             }
+          } catch (e) {
+            // fallback data remains
           }
-        } catch (e) {
-          // fallback data remains
-        }
+        };
+        await loadLive(null);
       }
     }
 

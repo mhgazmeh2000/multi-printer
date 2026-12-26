@@ -1,10 +1,11 @@
-"""ارسال ایمیل هشدار سنسور — تنظیمات سراسری."""
+"""ارسال ایمیل/پیامک هشدار سنسور — تنظیمات سراسری و قالب‌های پیام."""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime
 from html import escape
@@ -20,6 +21,205 @@ CONFIG_PATH = os.path.join(
     "sensor_alert_config.json",
 )
 SYSTEM_CONFIG_PATH = os.path.join(os.path.dirname(CONFIG_PATH), "system_config.json")
+
+# ─── Message templates (static text + dynamic placeholders) ──────────────────
+# Only the placeholder names below are replaced at render time. Static text is
+# kept verbatim, and the renderer never uses str.format(), so braces in user
+# text cannot crash message generation.
+
+TEMPLATE_FIELDS = ("sms_template", "email_subject_template", "email_body_template")
+
+MAX_TEMPLATE_LENGTHS = {
+    "sms_template": 1000,
+    "email_subject_template": 300,
+    "email_body_template": 10000,
+}
+
+DEFAULT_SMS_TEMPLATE = (
+    "هشدار سنسور: {sensor_name} ({sensor_ip})\n"
+    "زمان: {timestamp}\n"
+    "{alerts}"
+)
+
+DEFAULT_EMAIL_SUBJECT_TEMPLATE = "🚨 هشدار سنسور {sensor_name} ({sensor_ip})"
+
+DEFAULT_EMAIL_BODY_TEMPLATE = (
+    "هشدار سنسور\n\n"
+    "دستگاه: {sensor_name} ({sensor_ip})\n"
+    "زمان: {timestamp}\n\n"
+    "نوع هشدار: {alert_type} ({severity})\n"
+    "مقدار: {sensor_value}{sensor_unit} (پورت {port})\n\n"
+    "هشدارها:\n{alerts}\n\n"
+    "این ایمیل به صورت خودکار ارسال شده است."
+)
+
+DEFAULT_TEMPLATES = {
+    "sms_template": DEFAULT_SMS_TEMPLATE,
+    "email_subject_template": DEFAULT_EMAIL_SUBJECT_TEMPLATE,
+    "email_body_template": DEFAULT_EMAIL_BODY_TEMPLATE,
+}
+
+PLACEHOLDERS = [
+    {"key": "sensor_name", "label": "نام سنسور", "example": "سنسور اتاق سرور"},
+    {"key": "sensor_ip", "label": "آدرس IP سنسور", "example": "172.16.25.44"},
+    {"key": "alert_type", "label": "نوع هشدار", "example": "دمای بحرانی"},
+    {"key": "severity", "label": "شدت هشدار", "example": "critical"},
+    {"key": "sensor_kind", "label": "نوع کمیت", "example": "temperature"},
+    {"key": "sensor_value", "label": "مقدار اندازه‌گیری‌شده", "example": "41.0"},
+    {"key": "sensor_unit", "label": "واحد اندازه‌گیری", "example": "°C"},
+    {"key": "port", "label": "شماره پورت سنسور", "example": "1"},
+    {"key": "timestamp", "label": "زمان وقوع", "example": "2026-01-01 12:00:00"},
+    {"key": "alerts", "label": "فهرست کامل هشدارها", "example": "- دمای بحرانی: 41.0°C (پورت 1)"},
+    {"key": "alert_count", "label": "تعداد هشدارها", "example": "1"},
+]
+PLACEHOLDER_KEYS = {item["key"] for item in PLACEHOLDERS}
+
+_TOKEN_RE = re.compile(r"\{([^{}]*)\}")
+
+
+def get_placeholders_info() -> list:
+    """Return the UI guide list of supported dynamic placeholders."""
+    return [dict(item) for item in PLACEHOLDERS]
+
+
+def get_default_templates() -> dict:
+    """Return a copy of the default template values."""
+    return dict(DEFAULT_TEMPLATES)
+
+
+def find_placeholders(template) -> list:
+    """Return placeholder names found in a template (without braces)."""
+    return [match.strip() for match in _TOKEN_RE.findall(str(template or ""))]
+
+
+def invalid_placeholders(template) -> list:
+    """Return the unknown placeholder names in a template."""
+    return sorted({name for name in find_placeholders(template) if name not in PLACEHOLDER_KEYS})
+
+
+def get_template(config: Optional[dict], field: str) -> str:
+    """Return a valid template from config, falling back to the default."""
+    value = (config or {}).get(field)
+    if isinstance(value, str) and value.strip() and not invalid_placeholders(value):
+        return value
+    return DEFAULT_TEMPLATES[field]
+
+
+def validate_template_values(data: dict, current: Optional[dict] = None) -> tuple:
+    """Validate template fields from an API payload.
+
+    Returns ``(values, errors, invalid)``. ``values`` contains only the fields
+    that were supplied and passed validation. When ``current`` is given, an
+    empty value keeps the current template so partial updates stay independent.
+    """
+    values, errors, invalid = {}, {}, {}
+    for field in TEMPLATE_FIELDS:
+        if field not in data or data[field] is None:
+            continue
+        value = str(data[field])
+        if not value.strip():
+            if current is not None and isinstance(current.get(field), str):
+                value = current[field]
+            else:
+                errors[field] = "متن قالب نمی‌تواند خالی باشد"
+                continue
+        if len(value) > MAX_TEMPLATE_LENGTHS[field]:
+            errors[field] = "طول متن بیش از حد مجاز است"
+            continue
+        if field == "email_subject_template" and ("\n" in value or "\r" in value):
+            errors[field] = "عنوان ایمیل نباید خط جدید داشته باشد"
+            continue
+        bad = invalid_placeholders(value)
+        if bad:
+            errors[field] = "متغیر(های) نامعتبر: " + "، ".join("{%s}" % name for name in bad)
+            invalid[field] = bad
+            continue
+        values[field] = value
+    return values, errors, invalid
+
+
+def render_template(template: str, context: dict) -> str:
+    """Replace known ``{placeholder}`` tokens; unknown tokens stay untouched."""
+    def _replace(match):
+        name = match.group(1).strip()
+        if name in context:
+            value = context[name]
+            return "" if value is None else str(value)
+        return match.group(0)
+
+    return _TOKEN_RE.sub(_replace, str(template or ""))
+
+
+def build_alert_context(sensor_name: str, ip: str, triggered: list, now_str: str) -> dict:
+    """Build the dynamic data model for one sensor alert event.
+
+    ``triggered`` items are tuples: (severity, label, value, unit, port, kind).
+    """
+    primary_sev, primary_label, primary_value, primary_unit, primary_port, primary_kind = triggered[0]
+    alert_lines = [
+        "- %s: %s%s (پورت %s)" % (label, value, unit, port)
+        for _, label, value, unit, port, _kind in triggered
+    ]
+    return {
+        "sensor_name": sensor_name,
+        "sensor_ip": ip,
+        "alert_type": primary_label,
+        "severity": primary_sev,
+        "sensor_kind": primary_kind,
+        "sensor_value": primary_value,
+        "sensor_unit": primary_unit,
+        "port": primary_port,
+        "timestamp": now_str,
+        "alerts": "\n".join(alert_lines),
+        "alert_count": len(triggered),
+    }
+
+
+def build_email_html(rendered_body: str, severity: str = "warning") -> str:
+    """Wrap the rendered plain-text body in safe, RTL HTML."""
+    color = "#dc2626" if severity == "critical" else "#f59e0b"
+    safe = escape(str(rendered_body or "")).replace("\r\n", "\n").replace("\n", "<br>\n")
+    return "\n".join([
+        '<div style="font-family:Arial,sans-serif;direction:rtl;text-align:right;max-width:600px;margin:0 auto">',
+        f'<table style="width:100%;border-collapse:collapse;border-top:4px solid {color}">',
+        f'<tr><td style="padding:12px;border:1px solid #ddd;line-height:1.8">{safe}</td></tr>',
+        '</table></div>',
+    ])
+
+
+def sample_context() -> dict:
+    """Return sample dynamic values for previews before a real alert occurs."""
+    try:
+        now_str = datetime.now(ZoneInfo(DEFAULT_DISPLAY_TZ)).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    triggered = [("critical", "دمای بحرانی", 41.0, "°C", 1, "temperature")]
+    return build_alert_context("سنسور اتاق سرور", "172.16.25.44", triggered, now_str)
+
+
+def render_alert_messages(config: Optional[dict], context: dict) -> dict:
+    """Render both channels independently from the stored templates."""
+    sms = render_template(get_template(config, "sms_template"), context)
+    subject = render_template(get_template(config, "email_subject_template"), context)
+    body = render_template(get_template(config, "email_body_template"), context)
+    severity = str(context.get("severity") or "warning")
+    return {
+        "sms": sms,
+        "email_subject": subject,
+        "email_body": body,
+        "email_html": build_email_html(body, severity),
+    }
+
+
+def render_alert_preview(templates: Optional[dict] = None) -> dict:
+    """Render sample SMS/e-mail previews with optional unsaved templates."""
+    cfg = load_config()
+    if templates:
+        cfg.update(templates)
+    context = sample_context()
+    rendered = render_alert_messages(cfg, context)
+    rendered["sample_context"] = context
+    return rendered
 
 
 def _saved_sms_contacts() -> list:
@@ -49,6 +249,7 @@ def _saved_email_contacts() -> list:
             emails.append(email)
     return emails
 
+
 _last_sent: dict[str, float] = {}
 _pending: dict[str, tuple] = {}
 
@@ -56,10 +257,17 @@ _pending: dict[str, tuple] = {}
 def load_config() -> dict:
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            config = json.load(f)
     except Exception as e:
         log.warning("Could not load sensor alert config: %s", e)
-        return {"enabled": False}
+        config = {"enabled": False}
+    if not isinstance(config, dict):
+        config = {"enabled": False}
+    for field, default in DEFAULT_TEMPLATES.items():
+        value = config.get(field)
+        if not isinstance(value, str) or not value.strip() or invalid_placeholders(value):
+            config[field] = default
+    return config
 
 
 def save_config(config: dict):
@@ -168,23 +376,23 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
         unit = r.get("unit", "\u00b0C" if kind == "temperature" else "%")
         if kind == "temperature":
             if value >= temp_critical:
-                triggered.append(("critical", "\u062f\u0645\u0627\u06cc \u0628\u062d\u0631\u0627\u0646\u06cc", value, unit, port))
+                triggered.append(("critical", "دمای بحرانی", value, unit, port, "temperature"))
             elif value >= temp_warning:
-                triggered.append(("warning", "\u062f\u0645\u0627\u06cc \u0628\u0627\u0644\u0627", value, unit, port))
+                triggered.append(("warning", "دمای بالا", value, unit, port, "temperature"))
         elif kind == "humidity":
             if value >= hum_critical_high:
-                triggered.append(("critical", "\u0631\u0637\u0648\u0628\u062a \u0628\u062d\u0631\u0627\u0646\u06cc \u0628\u0627\u0644\u0627", value, unit, port))
+                triggered.append(("critical", "رطوبت بحرانی بالا", value, unit, port, "humidity"))
             elif value >= hum_warning_high:
-                triggered.append(("warning", "\u0631\u0637\u0648\u0628\u062a \u0628\u0627\u0644\u0627", value, unit, port))
+                triggered.append(("warning", "رطوبت بالا", value, unit, port, "humidity"))
             elif value <= hum_warning_low:
-                triggered.append(("warning", "\u0631\u0637\u0648\u0628\u062a \u067e\u0627\u06cc\u06cc\u0646", value, unit, port))
+                triggered.append(("warning", "رطوبت پایین", value, unit, port, "humidity"))
 
     if not triggered:
         _pending.pop(ip, None)
         return
 
     # Send only after the same alerts appear in two consecutive polls.
-    signature = tuple(sorted((label, str(port)) for _, label, _, _, port in triggered))
+    signature = tuple(sorted((label, str(port)) for _, label, _, _, port, _kind in triggered))
     if _pending.get(ip) != signature:
         _pending[ip] = signature
         return
@@ -199,47 +407,11 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     severity = "critical" if any(t[0] == "critical" for t in triggered) else "warning"
 
-    fa_parts = []
-    for sev, label, value, unit, port in triggered:
-        fa_parts.append("%s: %s%s (port %s)" % (label, value, unit, port))
-    alerts_text = NL.join("  " + a for a in fa_parts)
-
-    subject = "\U0001f6a8 \u0647\u0634\u062f\u0627\u0631 \u0633\u0646\u0633\u0648\u200c %s (%s)" % (sensor_name, ip)
-
-    text_body = NL.join([
-        "\u0647\u0634\u062f\u0627\u0631 \u0633\u0646\u0633\u0648\u0631",
-        "",
-        "\u062f\u0633\u062a\u06af\u0627\u0647: %s (%s)" % (sensor_name, ip),
-        "\u0632\u0645\u0627\u0646: %s" % now_str,
-        "",
-        "\u0647\u0634\u062f\u0627\u0631\u0647\u0627:",
-        alerts_text,
-        "",
-        "\u0627\u06cc\u0646 \u0627\u06cc\u0645\u06cc\u0644 \u0628\u0647 \u0635\u0648\u0631\u062a \u062e\u0648\u062f\u06a9\u0627\u0631 \u0627\u0631\u0633\u0627\u0644 \u0634\u062f\u0647 \u0627\u0633\u062a.",
-    ])
-
-    icon_color = "#dc2626" if severity == "critical" else "#f59e0b"
-
-    alert_rows = ""
-    for sev, label, value, unit, port in triggered:
-        color = "#dc2626" if sev == "critical" else "#f59e0b"
-        row = '<tr><td style="padding:8px;border:1px solid #ddd;color:%s;">%s: %s%s (port %s)</td></tr>' + NL
-        alert_rows += row % (color, *(escape(str(part)) for part in (label, value, unit, port)))
-
-    html_parts = [
-        '<div style="font-family:Arial,sans-serif;direction:rtl;text-align:right;max-width:600px;margin:0 auto">',
-        '<h2 style="color:%s">\U0001f6a8 \u0647\u0634\u062f\u0627\u0631 \u0633\u0646\u0633\u0648\u0631</h2>' % icon_color,
-        '<table style="width:100%;border-collapse:collapse;margin:16px 0">',
-        '<tr style="background:#f8f9fa"><td style="padding:8px;border:1px solid #ddd"><strong>\u062f\u0633\u062a\u06af\u0627\u0647</strong></td><td style="padding:8px;border:1px solid #ddd">%s (%s)</td></tr>' % (escape(str(sensor_name)), escape(str(ip))),
-        '<tr><td style="padding:8px;border:1px solid #ddd"><strong>\u0632\u0645\u0627\u0646</strong></td><td style="padding:8px;border:1px solid #ddd">%s</td></tr>' % escape(str(now_str)),
-        '</table>',
-        '<h3 style="color:#333">\u0647\u0634\u062f\u0627\u0631\u0647\u0627:</h3>',
-        '<table style="width:100%%;border-collapse:collapse">%s</table>' % alert_rows,
-        '<hr style="margin:20px 0;border-color:#eee">',
-        '<p style="color:#999;font-size:11px">\u0627\u06cc\u0646 \u0627\u06cc\u0645\u06cc\u0644 \u0628\u0647 \u0635\u0648\u0631\u062a \u062e\u0648\u062f\u06a9\u0627\u0631 \u0627\u0631\u0633\u0627\u0644 \u0634\u062f\u0647 \u0627\u0633\u062a.</p>',
-        '</div>',
-    ]
-    html_body = NL.join(html_parts)
+    context = build_alert_context(sensor_name, ip, triggered, now_str)
+    messages = render_alert_messages(config, context)
+    subject = messages["email_subject"]
+    text_body = messages["email_body"]
+    html_body = messages["email_html"]
 
     email_ok = True
     try:
@@ -265,12 +437,7 @@ def check_and_send_sensor_alert(ip: str, sensor_name: str, readings: list):
     sms_sent = False
     if sms_numbers:
         from core import sms
-        sms_text = NL.join([
-            "هشدار سنسور: %s (%s)" % (sensor_name, ip),
-            "زمان: %s" % now_str,
-            *["- %s: %s%s (پورت %s)" % (label, value, unit, port)
-              for _, label, value, unit, port in triggered],
-        ])
+        sms_text = messages["sms"]
         try:
             for index, phone in enumerate(sms_numbers):
                 if index:

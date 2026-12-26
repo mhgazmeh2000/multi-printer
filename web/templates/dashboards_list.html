@@ -39,6 +39,18 @@
       <button class="ui-btn ui-btn--primary" type="button" onclick="openCreateModal()">＋ اولین داشبورد را بسازید</button>
     </div>
 
+    <div class="ui-row" style="gap:8px;margin-bottom:10px;align-items:center">
+      <label class="ui-label" for="dash-sort-by" style="margin:0">مرتب‌سازی داشبوردها</label>
+      <select id="dash-sort-by" class="ui-select" style="max-width:180px" onchange="dashSort.key=this.value;loadDashboards();">
+        <option value="is_starred">نشان‌شده</option>
+        <option value="title">عنوان</option>
+        <option value="updated_at">آخرین به‌روزرسانی</option>
+        <option value="created_at">تاریخ ایجاد</option>
+      </select>
+      <button id="dash-sort-order" class="ui-btn ui-btn--sm" type="button" onclick="toggleDashSortOrder()">↓ نزولی</button>
+      <span id="dash-sort-indicator" class="ui-status" aria-live="polite"></span>
+    </div>
+
     <div id="dashboards-grid" class="ui-auto-grid" aria-live="polite"></div>
 
     <div class="ui-alert ui-alert--danger" id="dashboards-error" hidden></div>
@@ -117,12 +129,33 @@ function buildDashboardCard(dashboard) {
   return card;
 }
 
+let dashSort = { key: 'is_starred', order: 'desc' };
+
+function updateDashSortUI() {
+  const sel = document.getElementById('dash-sort-by');
+  if (sel) sel.value = dashSort.key;
+  const btn = document.getElementById('dash-sort-order');
+  if (btn) btn.textContent = dashSort.order === 'asc' ? '↑ صعودی' : '↓ نزولی';
+  const ind = document.getElementById('dash-sort-indicator');
+  if (ind) ind.textContent = 'مرتب‌سازی: ' + (sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : dashSort.key) + (dashSort.order === 'asc' ? ' ↑' : ' ↓');
+}
+
+function toggleDashSortOrder() {
+  const TS = window.TableSort;
+  dashSort = (TS && TS.toggle)
+    ? TS.toggle(dashSort, dashSort.key)
+    : { key: dashSort.key, order: dashSort.order === 'desc' ? 'asc' : 'desc' };
+  loadDashboards();
+}
+
 async function loadDashboards() {
   setDashboardsError('');
   dashRoot.loading.hidden = false;
   dashRoot.empty.hidden = true;
+  updateDashSortUI();
   try {
-    const res = await fetch('/api/dashboards', { headers: { 'Accept': 'application/json' } });
+    const qs = 'sort_by=' + encodeURIComponent(dashSort.key) + '&sort_order=' + encodeURIComponent(dashSort.order);
+    const res = await fetch('/api/dashboards?' + qs, { headers: { 'Accept': 'application/json' } });
     if (!res.ok) throw new Error('خطا در دریافت داشبوردها');
     const data = await res.json();
     const items = data.dashboards || [];

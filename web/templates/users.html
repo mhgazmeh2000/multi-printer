@@ -20,12 +20,6 @@
     <button class="ui-btn" type="button" onclick="openAccessHelpModal()">ⓘ راهنمای نقش‌ها</button>
     <button class="ui-btn ui-btn--success" type="button" onclick="openUserAddModal()">➕ افزودن کاربر</button>
     <button class="ui-btn" type="button" onclick="loadUsers()">↻ بارگذاری کاربران</button>
-    <button class="ui-btn ui-btn--warn" type="button" onclick="openGlobalSensorAlertModal()">🌡️ هشدار سنسور</button>
-    <button class="ui-btn ui-btn--primary" type="button" onclick="openSmsSendModal()">📱 ارسال پیامک</button>
-    <button class="ui-btn" type="button" onclick="openSmsHistoryModal()">🕘 تاریخچه ارسال‌ها</button>
-    <button class="ui-btn" type="button" onclick="openEmailContactsModal()">📧 مخاطبین ایمیل</button>
-    <button class="ui-btn ui-btn--primary" type="button" onclick="openEmailSendModal()">📧 ارسال ایمیل</button>
-    <button class="ui-btn" type="button" onclick="openSystemSettingsModal()">⚙️ تنظیمات سیستم</button>
     <a class="ui-btn" href="{{ url_for('dashboard.index') }}">← داشبورد</a>
   {% endcall %}
 
@@ -38,13 +32,13 @@
         <button class="ui-btn ui-btn--sm" type="button" onclick="document.getElementById('users-filter').value='';filterUsersTable();">پاک‌سازی</button>
       </div>
       <div class="ui-table-wrap">
-        <table class="ui-table">
+        <table class="ui-table" id="users-table">
           <thead>
             <tr>
-              <th>نام کاربری</th>
-              <th>ایمیل</th>
-              <th>نقش</th>
-              <th>تأیید</th>
+              <th data-sort="username">نام کاربری</th>
+              <th data-sort="email">ایمیل</th>
+              <th data-sort="role">نقش</th>
+              <th data-sort="is_verified">تأیید</th>
               <th>دسترسی</th>
               <th>عملیات</th>
             </tr>
@@ -59,7 +53,6 @@
         </table>
       </div>
     {{ ui.panel_end() }}
-  {{ ui.content_end() }}
 
   {# ── Role / access help ─────────────────────────────────────────── #}
   {{ ui.modal_start('access-help-modal', 'راهنمای نقش‌ها و دسترسی‌ها', 'دسترسی نهایی هر کاربر از ترکیب نقش، ماژول و دفتر مجاز تعیین می‌شود.', 'ui-modal--lg', 'ⓘ', close_hook='closeAccessHelpModal') }}
@@ -176,8 +169,20 @@
     <button class="ui-btn ui-btn--primary" id="save-access-btn" type="button" onclick="saveAccess(event)">ذخیره دسترسی</button>
   {% endcall %}
 
+  {# ── Admin tools: one box, six tabs (sensor alert, SMS, email, settings) ── #}
+  {{ ui.panel_start('ابزارهای مدیریتی', '🛠️', id='admin-tools-panel', hint='هشدار سنسور، پیامک، ایمیل و تنظیمات سیستم') }}
+    <div class="ui-tabs" id="users-admin-tabs" data-ui-tabs data-persist="users-admin-tools">
+      {{ ui.tab_list([
+        {'key': 'sensor-alert', 'panel_id': 'global-sensor-alert-modal', 'label': 'هشدار سنسور', 'icon': '🌡️', 'tone': 'warn', 'active': true},
+        {'key': 'sms-send', 'panel_id': 'sms-send-modal', 'label': 'ارسال پیامک', 'icon': '📱', 'tone': 'primary'},
+        {'key': 'sms-history', 'panel_id': 'sms-history-modal', 'label': 'تاریخچه ارسال‌ها', 'icon': '⏱️', 'tone': 'neutral'},
+        {'key': 'email-contacts', 'panel_id': 'email-contacts-modal', 'label': 'مخاطبین ایمیل', 'icon': '📧', 'tone': 'neutral'},
+        {'key': 'email-send', 'panel_id': 'email-send-modal', 'label': 'ارسال ایمیل', 'icon': '📧', 'tone': 'primary'},
+        {'key': 'system-settings', 'panel_id': 'system-settings-modal', 'label': 'تنظیمات سیستم', 'icon': '⚙️', 'tone': 'neutral'},
+      ], 'ابزارهای مدیریتی') }}
+
   {# ── Global sensor alert ────────────────────────────────────────── #}
-  {{ ui.modal_start('global-sensor-alert-modal', 'تنظیمات هشدار سنسور', 'هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل و/یا پیامک هشدار به گیرندگان انتخاب‌شده ارسال می‌شود.', 'ui-modal--lg', '🌡️', close_hook='closeGlobalSensorAlertModal') }}
+  {{ ui.tab_panel_start('sensor-alert', 'global-sensor-alert-modal', 'تنظیمات هشدار سنسور', 'هنگامی که دما یا رطوبت از آستانه‌های تعریف‌شده فراتر رود، ایمیل و/یا پیامک هشدار به گیرندگان انتخاب‌شده ارسال می‌شود.', '🌡️', active=True) }}
     <label class="ui-choice">
       <input type="checkbox" id="gsa-enabled">
       <span class="ui-choice__copy">
@@ -207,13 +212,59 @@
         <label class="ui-check"><input type="checkbox" id="gsa-sms-enabled"> ارسال پیامک هشدار به مخاطبین پیامکی ذخیره‌شده</label>
         <span class="ui-hint" id="gsa-sms-list">مخاطبین از فهرست «ارسال پیامک» خوانده می‌شوند.</span>
       </div>
+
     </fieldset>
-  {% call ui.modal_end('انصراف', 'closeGlobalSensorAlertModal') %}
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">متغیرهای داینامیک</legend>
+      <div class="ui-field">
+        <span class="ui-label">برای درج متغیر در کادر فعال، روی آن کلیک کنید</span>
+        <div id="gsa-placeholders" class="ui-row" style="flex-wrap:wrap;gap:6px"></div>
+        <span class="ui-hint">متن‌های ثابت را خودتان می‌نویسید و متغیرها هنگام ارسال با مقدار واقعی سنسور جایگزین می‌شوند. متغیر ناشناخته مجاز نیست.</span>
+      </div>
+    </fieldset>
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">قالب پیامک هشدار</legend>
+      <div class="ui-field">
+        <label class="ui-label" for="gsa-sms-template">متن پیامک</label>
+        <textarea class="ui-textarea" id="gsa-sms-template" rows="4" maxlength="1000" onfocus="gsaActiveTemplateField=this" oninput="gsaScheduleTemplatePreview()"></textarea>
+        <div class="ui-field__error" id="gsa-sms-template-error"></div>
+        <div class="ui-row" style="gap:8px;margin-top:6px">
+          <button class="ui-btn ui-btn--sm" type="button" onclick="restoreSensorTemplate('sms')">بازگردانی قالب پیش‌فرض پیامک</button>
+        </div>
+        <label class="ui-label" style="margin-top:10px">پیش‌نمایش پیامک</label>
+        <div id="gsa-sms-preview" class="ui-alert" style="white-space:pre-wrap;line-height:1.9;display:none"></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="ui-fieldset">
+      <legend class="ui-legend">قالب ایمیل هشدار</legend>
+      <div class="ui-field">
+        <label class="ui-label" for="gsa-email-subject-template">عنوان ایمیل (Subject)</label>
+        <input class="ui-input" id="gsa-email-subject-template" type="text" maxlength="300" onfocus="gsaActiveTemplateField=this" oninput="gsaScheduleTemplatePreview()">
+        <div class="ui-field__error" id="gsa-email-subject-template-error"></div>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="gsa-email-body-template">بدنه ایمیل (Body)</label>
+        <textarea class="ui-textarea" id="gsa-email-body-template" rows="7" maxlength="10000" onfocus="gsaActiveTemplateField=this" oninput="gsaScheduleTemplatePreview()"></textarea>
+        <div class="ui-field__error" id="gsa-email-body-template-error"></div>
+        <div class="ui-row" style="gap:8px;margin-top:6px">
+          <button class="ui-btn ui-btn--sm" type="button" onclick="restoreSensorTemplate('email')">بازگردانی قالب پیش‌فرض ایمیل</button>
+        </div>
+        <label class="ui-label" style="margin-top:10px">پیش‌نمایش ایمیل</label>
+        <div class="ui-alert" style="display:block">
+          <div><strong>عنوان:</strong> <span id="gsa-email-preview-subject"></span></div>
+          <div id="gsa-email-preview-body" style="white-space:pre-wrap;line-height:1.9;margin-top:6px"></div>
+        </div>
+      </div>
+    </fieldset>
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn ui-btn--primary" id="gsa-save-btn" type="button" onclick="saveGlobalSensorAlert()">ذخیره تنظیمات</button>
   {% endcall %}
 
   {# ── System settings ────────────────────────────────────────────── #}
-  {{ ui.modal_start('system-settings-modal', 'تنظیمات سیستم', 'اطلاعات Google OAuth و SMTP، و انتخاب کپچای فرم‌های ورود، ثبت‌نام و تماس.', 'ui-modal--lg', '⚙️', close_hook='closeSystemSettingsModal') }}
+  {{ ui.tab_panel_start('system-settings', 'system-settings-modal', 'تنظیمات سیستم', 'اطلاعات Google OAuth و SMTP، و انتخاب کپچای فرم‌های ورود، ثبت‌نام و تماس.', '⚙️') }}
     <fieldset class="ui-fieldset">
       <legend class="ui-legend">Google OAuth</legend>
       <div class="ui-field">
@@ -314,13 +365,13 @@
       </div>
       <div id="ss-sms-test-result" class="ui-alert" role="status" style="display:none"></div>
     </fieldset>
-  {% call ui.modal_end('انصراف', 'closeSystemSettingsModal') %}
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn ui-btn--success" type="button" onclick="saveSystemSettings()">💾 ذخیره تنظیمات</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="testSystemEmail()">✉️ تست ایمیل</button>
   {% endcall %}
 
   {# ── Send SMS ──────────────────────────────────────────────────── #}
-  {{ ui.modal_start('sms-send-modal', 'ارسال پیامک', 'گیرندگان را انتخاب کنید یا شماره اضافه کنید، متن را بنویسید و ارسال کنید.', 'ui-modal--lg', '📱', close_hook='closeSmsSendModal') }}
+  {{ ui.tab_panel_start('sms-send', 'sms-send-modal', 'ارسال پیامک', 'گیرندگان را انتخاب کنید یا شماره اضافه کنید، متن را بنویسید و ارسال کنید.', '📱') }}
     <div class="ui-modal__section">
       <span class="ui-modal__section-title">مخاطبین ذخیره‌شده</span>
       <div id="sms-contact-list" class="ui-choice-grid"></div>
@@ -352,12 +403,12 @@
       <p class="ui-hint" style="margin-top:4px">عبارت «لغو11» به‌صورت خودکار به انتهای متن اضافه می‌شود (الزام اپراتورها).</p>
     </div>
     <div id="sms-result" class="ui-alert" role="status" style="display:none"></div>
-  {% call ui.modal_end('انصراف', 'closeSmsSendModal') %}
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn ui-btn--primary" id="sms-send-btn" type="button" onclick="sendSms()">📤 ارسال پیامک</button>
   {% endcall %}
 
   {# ── SMS history ───────────────────────────────────────────────── #}
-  {{ ui.modal_start('sms-history-modal', 'تاریخچه ارسال‌ها', 'آخرین ۵۰۰ پیامک و ایمیل ارسالی با گیرنده، متن، زمان، کانال و وضعیت.', 'ui-modal--lg', '🕘', close_hook='closeSmsHistoryModal') }}
+  {{ ui.tab_panel_start('sms-history', 'sms-history-modal', 'تاریخچه ارسال‌ها', 'آخرین ۵۰۰ پیامک و ایمیل ارسالی با گیرنده، متن، زمان، کانال و وضعیت.', '⏱️') }}
     <div class="ui-form-grid" style="margin-bottom:8px">
       <div class="ui-field">
         <label class="ui-label" for="sms-history-phone">گیرنده</label>
@@ -394,15 +445,15 @@
       </div>
     </div>
     <div class="ui-table-wrap">
-      <table class="ui-table">
+      <table class="ui-table" id="sms-history-table">
         <thead>
           <tr>
-            <th>گیرنده</th>
-            <th>کانال</th>
-            <th>متن</th>
-            <th>زمان</th>
-            <th>وضعیت</th>
-            <th>وضعیت تحویل</th>
+            <th data-sort="to">گیرنده</th>
+            <th data-sort="channel">کانال</th>
+            <th data-sort="text">متن</th>
+            <th data-sort="at">زمان</th>
+            <th data-sort="status">وضعیت</th>
+            <th data-sort="delivery_status">وضعیت تحویل</th>
             <th>عملیات</th>
           </tr>
         </thead>
@@ -411,26 +462,26 @@
         </tbody>
       </table>
     </div>
-  {% call ui.modal_end('بستن', 'closeSmsHistoryModal') %}
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn" type="button" onclick="clearSmsHistory()">🗑 پاک کردن همه</button>
     <button class="ui-btn" type="button" onclick="refreshSmsDelivery()">🔄 بروزرسانی وضعیت تحویل</button>
     <button class="ui-btn ui-btn--primary" type="button" onclick="loadSmsHistory()">↻ بارگذاری مجدد</button>
   {% endcall %}
 
   {# ── Email contacts ───────────────────────────────────────────── #}
-  {{ ui.modal_start('email-contacts-modal', 'مخاطبین ایمیل', 'گیرندگان ایمیل هشدار سنسور.', 'ui-modal--lg', '📧', close_hook='closeEmailContactsModal') }}
+  {{ ui.tab_panel_start('email-contacts', 'email-contacts-modal', 'مخاطبین ایمیل', 'گیرندگان ایمیل هشدار سنسور.', '📧') }}
     <div class="ui-row" style="gap:6px;margin-bottom:8px">
       <input id="email-contact-name" class="ui-input" type="text" placeholder="نام (اختیاری)">
       <input id="email-contact-email" class="ui-input ui-ltr" type="email" placeholder="example@gmail.com">
       <button class="ui-btn ui-btn--primary" type="button" onclick="addEmailContact()">➕ افزودن</button>
     </div>
     <div id="email-contact-list" class="ui-choice-grid ui-checklist"></div>
-  {% call ui.modal_end('بستن', 'closeEmailContactsModal') %}
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn ui-btn--primary" type="button" onclick="loadEmailContacts()">↻ بارگذاری مجدد</button>
   {% endcall %}
 
   {# ── Send Email ──────────────────────────────────────────────── #}
-  {{ ui.modal_start('email-send-modal', 'ارسال ایمیل', 'گیرندگان را انتخاب کنید یا ایمیل اضافه کنید، متن را بنویسید و ارسال کنید.', 'ui-modal--lg', '📧', close_hook='closeEmailSendModal') }}
+  {{ ui.tab_panel_start('email-send', 'email-send-modal', 'ارسال ایمیل', 'گیرندگان را انتخاب کنید یا ایمیل اضافه کنید، متن را بنویسید و ارسال کنید.', '📧') }}
     <div class="ui-modal__section">
       <span class="ui-modal__section-title">مخاطبین ذخیره‌شده</span>
       <div id="email-send-contact-list" class="ui-choice-grid"></div>
@@ -455,9 +506,13 @@
       <textarea class="ui-textarea" id="email-message" rows="6" placeholder="متن ایمیل را بنویسید..."></textarea>
     </div>
     <div id="email-result" class="ui-alert" role="status" style="display:none"></div>
-  {% call ui.modal_end('انصراف', 'closeEmailSendModal') %}
+  {% call ui.tab_panel_end() %}
     <button class="ui-btn ui-btn--primary" id="email-send-btn" type="button" onclick="sendEmailMessages()">📤 ارسال ایمیل</button>
   {% endcall %}
+
+    </div>
+  {{ ui.panel_end() }}
+  {{ ui.content_end() }}
 
   <div id="toast"></div>
 {{ ui.page_end() }}
@@ -475,6 +530,10 @@ const MODULE_OPTIONS = [
 ];
 let usersCache = [];
 let accessUserId = null;
+let usersAdminTabs = null;
+function selectUserToolTab(key) {
+  if (usersAdminTabs && usersAdminTabs.active !== key) usersAdminTabs.activate(key);
+}
 
 function openAccessHelpModal() {
   document.getElementById('access-help-modal').style.display = 'flex';
@@ -816,13 +875,21 @@ function filterUsersTable() {
 }
 document.addEventListener('input', (e) => { if (e.target && e.target.id === 'users-filter') filterUsersTable(); });
 
+let usersSortState = { by: null, order: null };
+
 async function loadUsers({ silent = false } = {}) {
   const tbody = document.getElementById('users-tbody');
   if (!silent) setUsersStatus('در حال دریافت کاربران...');
   tbody.innerHTML = `<tr><td colspan="6" class="ui-table__empty"><span class="ui-muted">در حال دریافت کاربران...</span></td></tr>`;
 
   try {
-    const data = await requestJson('/api/users');
+    const params = new URLSearchParams();
+    if (usersSortState.by) {
+      params.set('sort_by', usersSortState.by);
+      params.set('sort_order', usersSortState.order);
+    }
+    const qs = params.toString();
+    const data = await requestJson('/api/users' + (qs ? '?' + qs : ''));
     usersCache = data.users || [];
     tbody.innerHTML = usersCache.length
       ? usersCache.map(createUsersRow).join('')
@@ -961,6 +1028,30 @@ function bindAddUserValidation() {
 buildChoiceGrid('new-modules', MODULE_OPTIONS, 'new_modules');
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (typeof initSortableTable === 'function') {
+    initSortableTable('#users-table', (key, order) => {
+      usersSortState = { by: key, order };
+      loadUsers();
+    });
+    initSortableTable('#sms-history-table', (key, order) => {
+      smsHistorySortState = { by: key, order };
+      loadSmsHistory();
+    });
+  }
+  if (typeof initTabs === 'function') {
+    const loaders = {
+      'sensor-alert': openGlobalSensorAlertModal,
+      'sms-send': openSmsSendModal,
+      'sms-history': openSmsHistoryModal,
+      'email-contacts': openEmailContactsModal,
+      'email-send': openEmailSendModal,
+      'system-settings': openSystemSettingsModal,
+    };
+    usersAdminTabs = initTabs('#users-admin-tabs', {
+      persistKey: 'users-admin-tools',
+      onChange: (key) => { const fn = loaders[key]; if (fn) fn(); },
+    });
+  }
   bindAddUserValidation();
   document.getElementById('new-role')?.addEventListener('change', event => {
     updateAccessFields('new-access-fields', event.target.value);
@@ -972,6 +1063,115 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* Global Sensor Alert */
+let gsaTemplateMeta = { defaults: {}, placeholders: [] };
+var gsaActiveTemplateField = null;
+let gsaPreviewTimer = null;
+
+function gsaRenderPlaceholderGuide() {
+  const wrap = document.getElementById('gsa-placeholders');
+  if (!wrap) return;
+  const items = gsaTemplateMeta.placeholders || [];
+  wrap.innerHTML = items.map(p =>
+    `<button type="button" class="ui-btn ui-btn--sm" title="درج ${escapeHtml(p.label)}" onclick="gsaInsertTemplatePlaceholder('{${escapeHtml(p.key)}}')">{${escapeHtml(p.key)}} <span class="ui-text-xs">${escapeHtml(p.label)}</span></button>`
+  ).join('');
+}
+
+function gsaInsertTemplatePlaceholder(token) {
+  const input = gsaActiveTemplateField || document.getElementById('gsa-sms-template');
+  if (!input) return;
+  const start = input.selectionStart != null ? input.selectionStart : input.value.length;
+  const end = input.selectionEnd != null ? input.selectionEnd : input.value.length;
+  input.value = input.value.slice(0, start) + token + input.value.slice(end);
+  const pos = start + token.length;
+  if (input.setSelectionRange) input.setSelectionRange(pos, pos);
+  input.focus();
+  gsaScheduleTemplatePreview();
+}
+
+function gsaClearTemplateErrors() {
+  ['gsa-sms-template', 'gsa-email-subject-template', 'gsa-email-body-template'].forEach(id => {
+    const err = document.getElementById(`${id}-error`);
+    if (err) err.textContent = '';
+    const input = document.getElementById(id);
+    if (input) input.classList.remove('is-invalid');
+  });
+}
+
+function gsaCheckTemplateField(fieldId, label) {
+  const input = document.getElementById(fieldId);
+  const errEl = document.getElementById(`${fieldId}-error`);
+  const value = input ? input.value : '';
+  const allowed = new Set((gsaTemplateMeta.placeholders || []).map(p => p.key));
+  let message = '';
+  if (!value.trim()) {
+    message = `${label} نمی‌تواند خالی باشد.`;
+  } else if (allowed.size) {
+    const bad = [...new Set(Array.from(value.matchAll(/\{([^{}]*)\}/g))
+      .map(m => m[1].trim())
+      .filter(name => !allowed.has(name)))];
+    if (bad.length) message = 'متغیر(های) نامعتبر: ' + bad.map(name => `{${name}}`).join('، ');
+  }
+  if (errEl) errEl.textContent = message;
+  if (input) input.classList.toggle('is-invalid', Boolean(message));
+  return !message;
+}
+
+function gsaValidateAllTemplates() {
+  const okSms = gsaCheckTemplateField('gsa-sms-template', 'متن پیامک');
+  const okSubject = gsaCheckTemplateField('gsa-email-subject-template', 'عنوان ایمیل');
+  const okBody = gsaCheckTemplateField('gsa-email-body-template', 'بدنه ایمیل');
+  return okSms && okSubject && okBody;
+}
+
+function gsaScheduleTemplatePreview(delay) {
+  clearTimeout(gsaPreviewTimer);
+  const wait = typeof delay === 'number' ? delay : 350;
+  gsaPreviewTimer = setTimeout(gsaRefreshTemplatePreview, wait);
+}
+
+async function gsaRefreshTemplatePreview() {
+  const smsEl = document.getElementById('gsa-sms-preview');
+  if (!gsaValidateAllTemplates()) {
+    if (smsEl) smsEl.style.display = 'none';
+    return;
+  }
+  const payload = {
+    sms_template: document.getElementById('gsa-sms-template').value,
+    email_subject_template: document.getElementById('gsa-email-subject-template').value,
+    email_body_template: document.getElementById('gsa-email-body-template').value,
+  };
+  try {
+    const data = await requestJson('/api/sensor-alert/preview', { method: 'POST', body: JSON.stringify(payload) });
+    const preview = data.preview || {};
+    const smsPreview = document.getElementById('gsa-sms-preview');
+    if (smsPreview) {
+      smsPreview.textContent = preview.sms || '';
+      smsPreview.style.display = 'block';
+    }
+    const subjectPreview = document.getElementById('gsa-email-preview-subject');
+    if (subjectPreview) subjectPreview.textContent = preview.email_subject || '';
+    const bodyPreview = document.getElementById('gsa-email-preview-body');
+    if (bodyPreview) bodyPreview.textContent = preview.email_body || '';
+  } catch (err) {
+    // Validation errors are already shown inline; keep the last preview stable.
+  }
+}
+
+function restoreSensorTemplate(channel) {
+  const defaults = gsaTemplateMeta.defaults || {};
+  if (channel === 'sms') {
+    const el = document.getElementById('gsa-sms-template');
+    if (el) el.value = defaults.sms_template || '';
+  } else if (channel === 'email') {
+    const subject = document.getElementById('gsa-email-subject-template');
+    const body = document.getElementById('gsa-email-body-template');
+    if (subject) subject.value = defaults.email_subject_template || '';
+    if (body) body.value = defaults.email_body_template || '';
+  }
+  gsaScheduleTemplatePreview(0);
+  showToast('قالب پیش‌فرض بازیابی شد؛ برای ذخیره دکمه ذخیره تنظیمات را بزنید.', 'info');
+}
+
 function updateGsaFieldsState() {
   const enabled = document.getElementById('gsa-enabled');
   const fields = document.getElementById('gsa-fields');
@@ -1003,17 +1203,29 @@ async function openGlobalSensorAlertModal() {
     document.getElementById('gsa-cooldown').value = cfg.cooldown_minutes != null ? cfg.cooldown_minutes : 30;
     document.getElementById('gsa-start-hour').value = cfg.start_hour != null ? cfg.start_hour : 0;
     document.getElementById('gsa-end-hour').value = cfg.end_hour != null ? cfg.end_hour : 24;
+    gsaTemplateMeta = { defaults: cfg.defaults || {}, placeholders: cfg.placeholders || [] };
+    document.getElementById('gsa-sms-template').value = cfg.sms_template || (cfg.defaults && cfg.defaults.sms_template) || '';
+    document.getElementById('gsa-email-subject-template').value = cfg.email_subject_template || (cfg.defaults && cfg.defaults.email_subject_template) || '';
+    document.getElementById('gsa-email-body-template').value = cfg.email_body_template || (cfg.defaults && cfg.defaults.email_body_template) || '';
+    gsaClearTemplateErrors();
   } catch (err) { toast(err.message, 'e'); }
   updateGsaFieldsState();
-  document.getElementById('global-sensor-alert-modal').style.display = 'flex';
+  gsaRenderPlaceholderGuide();
+  selectUserToolTab('sensor-alert');
+  gsaScheduleTemplatePreview(0);
 }
 
 function closeGlobalSensorAlertModal() {
-  document.getElementById('global-sensor-alert-modal').style.display = 'none';
+  clearTimeout(gsaPreviewTimer);
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function saveGlobalSensorAlert() {
   const btn = document.getElementById('gsa-save-btn');
+  if (!gsaValidateAllTemplates()) {
+    showToast('لطفاً خطاهای قالب پیامک و ایمیل را اصلاح کنید.', 'error');
+    return;
+  }
   const payload = {
     enabled: document.getElementById('gsa-enabled').checked,
     email_enabled: document.getElementById('gsa-email-enabled').checked,
@@ -1026,6 +1238,9 @@ async function saveGlobalSensorAlert() {
     cooldown_minutes: parseInt(document.getElementById('gsa-cooldown').value) || 30,
     start_hour: parseInt(document.getElementById('gsa-start-hour').value) || 0,
     end_hour: parseInt(document.getElementById('gsa-end-hour').value) || 24,
+    sms_template: document.getElementById('gsa-sms-template').value,
+    email_subject_template: document.getElementById('gsa-email-subject-template').value,
+    email_body_template: document.getElementById('gsa-email-body-template').value,
   };
   setButtonLoading(btn, true);
   try {
@@ -1038,7 +1253,7 @@ async function saveGlobalSensorAlert() {
 document.getElementById('gsa-enabled')?.addEventListener('change', updateGsaFieldsState);
 
 async function openSystemSettingsModal() {
-  document.getElementById('system-settings-modal').style.display = 'flex';
+  selectUserToolTab('system-settings');
   try {
     const r = await apiFetch('/api/system-settings');
     const d = await r.json();
@@ -1066,7 +1281,7 @@ async function openSystemSettingsModal() {
 }
 
 function closeSystemSettingsModal() {
-  document.getElementById('system-settings-modal').style.display = 'none';
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function saveSystemSettings() {
@@ -1208,7 +1423,7 @@ async function openSmsSendModal() {
   renderSmsContacts();
   const sensorTick = document.getElementById('sms-use-sensor-status');
   if (sensorTick) sensorTick.checked = false;
-  document.getElementById('sms-send-modal').style.display = 'flex';
+  selectUserToolTab('sms-send');
 }
 
 async function fillSmsSensorStatus(checked) {
@@ -1227,7 +1442,7 @@ async function fillSmsSensorStatus(checked) {
 }
 
 function closeSmsSendModal() {
-  document.getElementById('sms-send-modal').style.display = 'none';
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function sendSms() {
@@ -1333,6 +1548,8 @@ function formatSmsTime(value) {
   return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'medium' }).format(date);
 }
 
+let smsHistorySortState = { by: null, order: null };
+
 async function loadSmsHistory() {
   const tbody = document.getElementById('sms-history-tbody');
   tbody.innerHTML = '<tr><td colspan="7" class="ui-table__empty"><span class="ui-muted">در حال دریافت...</span></td></tr>';
@@ -1346,6 +1563,10 @@ async function loadSmsHistory() {
     if (status) params.set('status', status);
     if (limit) params.set('limit', limit);
     if (channel) params.set('channel', channel);
+    if (smsHistorySortState.by) {
+      params.set('sort_by', smsHistorySortState.by);
+      params.set('sort_order', smsHistorySortState.order);
+    }
     const url = '/api/sms/history' + (params.toString() ? '?' + params.toString() : '');
     const r = await apiFetch(url);
     const d = await r.json();
@@ -1456,11 +1677,11 @@ async function deleteEmailContact(idx) {
 
 function openEmailContactsModal() {
   loadEmailContacts();
-  document.getElementById('email-contacts-modal').style.display = 'flex';
+  selectUserToolTab('email-contacts');
 }
 
 function closeEmailContactsModal() {
-  document.getElementById('email-contacts-modal').style.display = 'none';
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function deleteSmsHistoryItem(btn) {
@@ -1495,12 +1716,12 @@ async function clearSmsHistory() {
 }
 
 function openSmsHistoryModal() {
-  document.getElementById('sms-history-modal').style.display = 'flex';
+  selectUserToolTab('sms-history');
   loadSmsHistory();
 }
 
 function closeSmsHistoryModal() {
-  document.getElementById('sms-history-modal').style.display = 'none';
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function testSystemSms() {
@@ -1605,11 +1826,11 @@ async function openEmailSendModal() {
   await loadEmailSendContacts();
   const sensorTick = document.getElementById('email-use-sensor-status');
   if (sensorTick) sensorTick.checked = false;
-  document.getElementById('email-send-modal').style.display = 'flex';
+  selectUserToolTab('email-send');
 }
 
 function closeEmailSendModal() {
-  document.getElementById('email-send-modal').style.display = 'none';
+  /* tab panel stays mounted; nothing to hide */
 }
 
 async function fillEmailSensorStatus(checked) {
